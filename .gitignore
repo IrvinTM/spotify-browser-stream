@@ -1,0 +1,4 @@
+rec.*
+src.raw
+test.wav
+*.env
