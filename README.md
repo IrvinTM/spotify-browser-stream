@@ -1,0 +1,162 @@
+# spotify-browser-stream
+
+Listen to Spotify, in **lossless quality, from nothing but a web browser**, on a network that blocks Spotify.
+
+Spotify runs on a Linux VM (inside a KasmVNC web desktop). Its audio is captured bit-exact and streamed to a small web page that also shows the current track, album art and playback controls. To the local network it's all one HTTPS site; no Spotify traffic ever crosses it.
+
+```
+ phone / laptop browser                         VM
+ ┌──────────────────────┐    HTTPS     ┌──────────────────────────────────────────────┐
+ │ tab 1: web desktop    │◄────────────►│ Caddy ─► KasmVNC desktop ─► Spotify app      │
+ │ tab 2: /audio/ page   │◄────────────►│   │                            │ (PULSE)      │
+ │  art, title, ⏮ ⏯ ⏭    │              │   ├─/audio/      static page   ▼              │
+ └──────────────────────┘              │   ├─/audio/api/  spotify-control ◄─ MPRIS     │
+                                        │   └─/stream/     Icecast ◄─ ffmpeg ◄─ parec   │
+                                        │                   FLAC / Opus    "spotify" sink│
+                                        └──────────────────────────────────────────────┘
+```
+
+| Piece | What it does |
+|---|---|
+| `pipewire/50-spotify-sink.conf` | Virtual output `spotify` at 44.1 kHz (Spotify's native rate) so nothing is resampled |
+| `bin/spotify-stream` + `systemd/spotify-stream.service` | Captures the sink at 24-bit and pushes two Icecast mounts: `/lossless.ogg` (FLAC) and `/opus.ogg` (Opus 256 kbps) |
+| `bin/spotify-control` + `systemd/spotify-control.service` | Python (stdlib only) API on `127.0.0.1:8010`: now playing, play/pause/next/previous, album-art proxy. Talks to Spotify over MPRIS with `busctl` |
+| `web/index.html` | The listening page: stream player, art, title, progress, controls, phone lock-screen controls (Media Session) |
+| `caddy/audio.caddy` | Routes `/audio/`, `/audio/api/*`, `/stream/*` behind HTTP basic auth |
+
+Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: ~1–1.5 Mbps lossless, ~0.3 Mbps Opus.
+
+## Requirements
+
+- Ubuntu VM (tested on 26.04) with a browser-accessible desktop (KasmVNC) and PipeWire (`pipewire-pulse`, `wireplumber`).
+- Caddy serving the desktop over HTTPS on a hostname (e.g. a free `<ip-with-dashes>.sslip.io` name).
+- `sudo`, and user lingering enabled (`sudo loginctl enable-linger "$USER"`) so user services run without a login.
+- Spotify Premium (for Lossless / Very High quality).
+
+## Setup
+
+Run from the repo root as the desktop user (not root).
+
+### 1. Packages
+
+```bash
+echo "icecast2 icecast2/icecast-setup boolean false" | sudo debconf-set-selections
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y icecast2 ffmpeg pulseaudio-utils
+sudo snap install spotify
+```
+
+### 2. Spotify audio output (44.1 kHz)
+
+```bash
+mkdir -p ~/.config/pipewire/pipewire.conf.d
+cp pipewire/50-spotify-sink.conf ~/.config/pipewire/pipewire.conf.d/
+systemctl --user restart pipewire pipewire-pulse wireplumber
+pactl list short sinks | grep spotify      # -> "spotify ... 44100Hz"
+```
+
+To apply without restarting PipeWire (keeps other running audio intact):
+
+```bash
+pw-metadata -n settings 0 clock.allowed-rates "[ 44100 48000 ]"
+pactl load-module module-null-sink sink_name=spotify rate=44100 channels=2 sink_properties=device.description=Spotify-stream
+```
+
+### 3. Icecast (localhost only)
+
+```bash
+SRC=$(openssl rand -hex 16)
+sudo cp /etc/icecast2/icecast.xml /etc/icecast2/icecast.xml.orig
+sudo sed -i \
+  -e "s|<source-password>[^<]*<|<source-password>$SRC<|" \
+  -e "s|<relay-password>[^<]*<|<relay-password>$(openssl rand -hex 16)<|" \
+  -e "s|<admin-password>[^<]*<|<admin-password>$(openssl rand -hex 16)<|" \
+  -e "s|<port>8000</port>|<port>8000</port>\n            <bind-address>127.0.0.1</bind-address>|" \
+  -e "s|<burst-size>[^<]*<|<burst-size>131072<|" \
+  /etc/icecast2/icecast.xml
+sudo systemctl enable --now icecast2 && sudo systemctl restart icecast2
+mkdir -p ~/.config/spotify-stream && (umask 077; echo "SOURCE_PASS=$SRC" > ~/.config/spotify-stream/env)
+```
+
+### 4. Stream + control services
+
+```bash
+mkdir -p ~/.local/bin ~/.config/systemd/user
+install -m 755 bin/spotify-stream bin/spotify-control ~/.local/bin/
+cp systemd/*.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now spotify-stream spotify-control
+curl -s http://127.0.0.1:8000/status-json.xsl | grep -o '"listenurl":"[^"]*"'   # both mounts listed
+```
+
+### 5. Web page + Caddy
+
+```bash
+sudo mkdir -p /srv/audio && sudo install -m 644 web/index.html /srv/audio/
+PASS=$(openssl rand -base64 12 | tr -d '/+=' | head -c 14); echo "listen password: $PASS"
+caddy hash-password --plaintext "$PASS"     # paste into caddy/audio.caddy in place of <BCRYPT_HASH>; pick any <USER>
+```
+
+Add `caddy/audio.caddy` to the site block in `/etc/caddy/Caddyfile`, **before** the desktop proxy, and wrap the desktop proxy in its own `handle { ... }` so the two don't overlap:
+
+```caddyfile
+your-host.example {
+	# ...existing log/header directives...
+	<contents of caddy/audio.caddy>
+	handle {
+		reverse_proxy https://127.0.0.1:8444 {   # KasmVNC
+			transport http {
+				tls_insecure_skip_verify
+			}
+		}
+	}
+}
+```
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl restart caddy && systemctl is-active caddy
+```
+
+> Caddy 2.6 calls the directive `basicauth`; 2.8+ renamed it `basic_auth`. Prefer `restart` over `reload`: Caddy 2.6.2 crashed on `reload` while a stream was open, taking the desktop down with it.
+
+### 6. Spotify
+
+1. In the web desktop, launch Spotify and sign in.
+2. **Settings → Audio quality:** Streaming quality **Lossless** (or Very high), **Normalize volume off**, Spotify volume 100%.
+3. Route Spotify into the `spotify` sink once, while it plays (WirePlumber remembers it afterwards):
+
+```bash
+id=$(pactl -f json list sink-inputs | python3 -c 'import json,sys;print(next(s["index"] for s in json.load(sys.stdin) if s["properties"].get("application.name")=="Spotify"))')
+pactl move-sink-input "$id" spotify
+```
+
+(`PULSE_SINK=spotify` on the launcher is ignored by the snap, so this one-time move is what makes it stick.)
+
+### 7. Use it
+
+- Tab 1: `https://<host>/` — the desktop, to browse and pick music.
+- Tab 2: `https://<host>/audio/` — log in with the listen password, press ⏯.
+
+Audio is 2–5 s behind the controls; the page delays the title/art change to match what you hear.
+
+## Verifying it's lossless
+
+Play 24-bit noise into the sink, record the FLAC mount, and look for the source samples bit-for-bit:
+
+```bash
+ffmpeg -y -f lavfi -i "anoisesrc=d=6:c=pink:a=0.3:r=44100,aformat=channel_layouts=stereo" -c:a pcm_s24le test.wav
+(curl -s -m 14 http://127.0.0.1:8000/lossless.ogg -o rec.ogg) & sleep 3; paplay -d spotify test.wav; wait
+ffmpeg -y -i rec.ogg -f s32le rec.raw; ffmpeg -y -i test.wav -f s32le src.raw
+python3 -c "s=open('src.raw','rb').read();r=open('rec.raw','rb').read();print('bit-exact' if s[8000:9024] in r else 'MISMATCH')"
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Page plays but silence | Spotify is on another sink: `pactl list sink-inputs` → `pactl move-sink-input <id> spotify` |
+| "Spotify is not running" on the page | Start Spotify in the desktop; check `busctl --user list \| grep mpris` |
+| Desktop and page both down after a Caddy change | `sudo systemctl restart caddy` (see note in step 5) |
+| Lossless stutters on weak Wi-Fi | Pick Opus 256 kbps under "Audio quality" on the page |
+| Browser can't play Ogg FLAC (Safari) | The page switches to Opus automatically |
+| Services | `systemctl --user status spotify-stream spotify-control`, `journalctl --user -u spotify-stream` |

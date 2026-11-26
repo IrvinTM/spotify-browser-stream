@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spotify Audio</title>
+<style>
+:root{--bg:#f6f6f4;--fg:#1b1b1b;--muted:#666;--card:#fff;--line:#ddd;--track:#e4e4e0;--accent:#1db954}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eee;--muted:#999;--card:#1e1e1e;--line:#333;--track:#333}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:400px;width:100%}
+#art{width:100%;aspect-ratio:1;border-radius:10px;background:var(--track);object-fit:cover;display:block}
+#title{font-size:19px;font-weight:650;margin:14px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#artist{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:4px;background:var(--track);border-radius:2px;margin:14px 0 4px;overflow:hidden}
+#fill{height:100%;width:0;background:var(--fg)}
+.times{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ctl{display:flex;justify-content:center;align-items:center;gap:22px;margin:10px 0 6px}
+.ctl button{font:inherit;border:0;background:none;color:var(--fg);cursor:pointer;padding:8px;border-radius:999px;display:grid;place-items:center}
+.ctl button svg{width:28px;height:28px;fill:currentColor}
+.ctl #pp{background:var(--accent);color:#000;width:60px;height:60px}
+.ctl #pp svg{width:30px;height:30px}
+.ctl button:disabled{opacity:.4;cursor:default}
+details{margin-top:12px;font-size:14px;color:var(--muted)}
+label{display:flex;gap:8px;align-items:center;margin:6px 0}
+#st{font-size:13px;color:var(--muted);text-align:center;min-height:1.5em}
+</style></head><body><div class="card">
+<img id="art" alt="">
+<div id="title">Spotify</div><div id="artist">Press play to start listening</div>
+<div class="bar"><div id="fill"></div></div>
+<div class="times"><span id="pos">0:00</span><span id="len">0:00</span></div>
+<div class="ctl">
+  <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+  <button id="pp" aria-label="Play/Pause"><svg viewBox="0 0 24 24"><path id="ppicon" d="M8 5v14l11-7z"/></svg></button>
+  <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+</div>
+<div id="st"></div>
+<details><summary>Audio quality</summary>
+<label><input type="radio" name="q" value="lossless" checked> Lossless (FLAC, ~1–1.5 Mbps)</label>
+<label><input type="radio" name="q" value="opus"> Opus 256 kbps (if Wi-Fi is weak)</label>
+</details>
+<audio id="a" preload="none"></audio>
+</div><script>
+const $=id=>document.getElementById(id), a=$('a'), st=$('st');
+const PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
+const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
+const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+
+// ---- stream ----
+if(a.canPlayType('audio/ogg; codecs="flac"')===''){document.querySelector('[value=opus]').checked=true}
+const q=()=>document.querySelector('[name=q]:checked').value;
+let wantStream=false;
+function connect(){wantStream=true;a.src='/stream/'+q()+'.ogg?t='+Date.now();return a.play().catch(e=>{st.textContent='Tap play again ('+e.name+')'})}
+document.querySelectorAll('[name=q]').forEach(r=>r.onchange=()=>{if(wantStream)connect()});
+a.addEventListener('error',()=>{if(wantStream){st.textContent='Reconnecting…';setTimeout(connect,2000)}});
+a.addEventListener('waiting',()=>{st.textContent='Buffering…'});
+a.addEventListener('playing',()=>{st.textContent=''});
+// How far the speaker is behind Spotify: data buffered but not yet heard (+ capture/encode).
+function lag(){
+  try{if(a.paused||!a.buffered.length)return 0;const d=a.buffered.end(a.buffered.length-1)-a.currentTime;
+    return isFinite(d)?Math.min(10,Math.max(0,d))+0.3:3}catch(e){return 3}
+}
+
+// ---- now playing ----
+let shown={}, pending=null, pendingKey=null, latest=null, fetchedAt=0;
+async function api(path,method='GET'){const r=await fetch('api/'+path,{method,cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json()}
+function show(n){
+  shown=n;
+  if(!n.running){$('title').textContent='Spotify is not running';$('artist').textContent='Open it in the desktop tab';return}
+  $('title').textContent=n.title||'—';$('artist').textContent=[n.artist,n.album].filter(Boolean).join(' · ');
+  if(n.art&&$('art').getAttribute('src')!==n.art)$('art').src=n.art;
+  if(ms)ms.metadata=new MediaMetadata({title:n.title,artist:n.artist,album:n.album,artwork:n.art?[{src:n.art,sizes:'640x640',type:'image/jpeg'}]:[]});
+}
+function update(n){
+  latest=n;fetchedAt=performance.now();
+  // Hold a track change back until the audio we're hearing reaches it.
+  // Polls keep arriving while we wait, so only (re)arm the timer when the target track changes.
+  const key=n.running+'|'+n.trackid;
+  if(key===shown.running+'|'+shown.trackid){clearTimeout(pending);pendingKey=null}
+  else if(key!==pendingKey){
+    clearTimeout(pending);pendingKey=key;const d=shown.trackid?lag():0;
+    pending=setTimeout(()=>{pendingKey=null;show(latest)},d*1000);
+  }
+  $('ppicon').setAttribute('d',wantStream&&n.status==='Playing'?PAUSE:PLAY);
+  if(ms)ms.playbackState=n.status==='Playing'?'playing':'paused';
+}
+let lastSame=0,lastSameAt=0; // position of the shown track at its last poll, used until a pending change lands
+function tick(){
+  requestAnimationFrame(tick);
+  if(!latest||!shown.running)return;
+  let p;
+  if(shown.trackid===latest.trackid){
+    p=latest.position;if(latest.status==='Playing')p+=(performance.now()-fetchedAt)/1000;
+    p-=lag();lastSame=p;lastSameAt=performance.now();
+  }else p=lastSame+(latest.status==='Playing'?(performance.now()-lastSameAt)/1000:0); // old track still audible: keep it moving
+  p=Math.min(shown.length,Math.max(0,p));
+  $('pos').textContent=fmt(p);$('len').textContent=fmt(shown.length);
+  $('fill').style.width=(shown.length?100*p/shown.length:0)+'%';
+}
+async function poll(){try{update(await api('now'))}catch(e){st.textContent='Controls unavailable ('+e.message+')'}}
+async function act(x){try{update(await api(x,'POST'));setTimeout(poll,600)}catch(e){st.textContent='Command failed ('+e.message+')'}}
+
+// ---- buttons ----
+$('pp').onclick=async()=>{
+  if(!wantStream||a.paused){await connect();if(latest&&latest.status!=='Playing')act('play');return}
+  act('playpause');
+};
+$('next').onclick=()=>act('next');$('prev').onclick=()=>act('previous');
+if(ms){
+  // Lock screen / notification buttons drive Spotify itself; the live stream keeps running.
+  ms.setActionHandler('play',()=>{if(a.paused)connect();act('play')});
+  ms.setActionHandler('pause',()=>act('pause'));
+  ms.setActionHandler('nexttrack',()=>act('next'));
+  ms.setActionHandler('previoustrack',()=>act('previous'));
+}
+poll();setInterval(poll,2000);requestAnimationFrame(tick);
+</script></body></html>
