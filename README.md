@@ -20,11 +20,25 @@ Spotify runs on a Linux VM (inside a KasmVNC web desktop). Its audio is captured
 |---|---|
 | `pipewire/50-spotify-sink.conf` | Virtual output `spotify` at 44.1 kHz (Spotify's native rate) so nothing is resampled |
 | `bin/spotify-stream` + `systemd/spotify-stream.service` | Captures the sink at 24-bit and pushes two Icecast mounts: `/lossless.ogg` (FLAC) and `/opus.ogg` (Opus 256 kbps) |
-| `bin/spotify-control` + `systemd/spotify-control.service` | Python (stdlib only) API on `127.0.0.1:8010`: now playing, play/pause/next/previous, album-art proxy. Talks to Spotify over MPRIS with `busctl` |
-| `web/index.html` | The listening page: stream player, art, title, progress, controls, phone lock-screen controls (Media Session) |
+| `bin/spotify-control` + `systemd/spotify-control.service` | Python (stdlib only) API on `127.0.0.1:8010`: now playing, play/pause/next/previous, seek, album-art proxy. Talks to Spotify over MPRIS with `busctl` |
+| `web/index.html` | The listening page (see below) |
 | `caddy/audio.caddy` | Routes `/audio/`, `/audio/api/*`, `/stream/*` behind HTTP basic auth |
 
 Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: ~1–1.5 Mbps lossless, ~0.3 Mbps Opus.
+
+## The listening page
+
+- Spotify-style now-playing screen: album art, background tinted from the art's colours, scrolling long titles.
+- Controls: play/pause, previous/next, ±10 s, a draggable seek bar, local volume (desktop), LOSSLESS / OPUS 256 toggle.
+- Keyboard: `Space` play/pause, `←`/`→` ±10 s, `Shift+←`/`Shift+→` previous/next.
+- Phone lock screen and notification: art, title and controls (Media Session).
+- **Picture-in-picture** (button at top left):
+  - Chrome/Edge desktop: a floating mini player with working buttons (Document Picture-in-Picture).
+  - Android Chrome and Safari: a floating window with art, title and progress; its play/next/previous buttons control Spotify.
+  - Firefox has no picture-in-picture API for pages, so the button is disabled there.
+- Title, art and progress are delayed to match what you hear (the stream runs 2–5 s behind Spotify).
+
+Not possible over MPRIS: shuffle/repeat (Spotify ignores them), liking songs, and the queue.
 
 ## Requirements
 
