@@ -1,58 +1,119 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121212">
 <title>Spotify Audio</title>
 <style>
-:root{--bg:#f6f6f4;--fg:#1b1b1b;--muted:#666;--card:#fff;--line:#ddd;--track:#e4e4e0;--accent:#1db954}
-@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#eee;--muted:#999;--card:#1e1e1e;--line:#333;--track:#333}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;padding:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:400px;width:100%}
-#art{width:100%;aspect-ratio:1;border-radius:10px;background:var(--track);object-fit:cover;display:block}
-#title{font-size:19px;font-weight:650;margin:14px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#artist{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar{height:4px;background:var(--track);border-radius:2px;margin:14px 0 4px;overflow:hidden}
-#fill{height:100%;width:0;background:var(--fg)}
-.times{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.ctl{display:flex;justify-content:center;align-items:center;gap:22px;margin:10px 0 6px}
-.ctl button{font:inherit;border:0;background:none;color:var(--fg);cursor:pointer;padding:8px;border-radius:999px;display:grid;place-items:center}
-.ctl button svg{width:28px;height:28px;fill:currentColor}
-.ctl #pp{background:var(--accent);color:#000;width:60px;height:60px}
-.ctl #pp svg{width:30px;height:30px}
-.ctl button:disabled{opacity:.4;cursor:default}
-details{margin-top:12px;font-size:14px;color:var(--muted)}
-label{display:flex;gap:8px;align-items:center;margin:6px 0}
-#st{font-size:13px;color:var(--muted);text-align:center;min-height:1.5em}
-</style></head><body><div class="card">
-<img id="art" alt="">
-<div id="title">Spotify</div><div id="artist">Press play to start listening</div>
-<div class="bar"><div id="fill"></div></div>
-<div class="times"><span id="pos">0:00</span><span id="len">0:00</span></div>
-<div class="ctl">
-  <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
-  <button id="pp" aria-label="Play/Pause"><svg viewBox="0 0 24 24"><path id="ppicon" d="M8 5v14l11-7z"/></svg></button>
-  <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+:root{--bg:#121212;--fg:#fff;--muted:#b3b3b3;--dim:#535353;--accent:#1ed760;--tint:#404040}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font:15px/1.4 "Circular",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background-image:linear-gradient(180deg,var(--tint) 0%,var(--bg) 75%);background-attachment:fixed;transition:background-color .8s;
+  display:flex;justify-content:center;min-height:100vh;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+#player{width:100%;max-width:420px;display:flex;flex-direction:column;gap:18px}
+header{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--fg)}
+header .src{display:flex;flex-direction:column;align-items:center;text-align:center;flex:1}
+header .src b{font-size:13px;letter-spacing:0;text-transform:none}
+.icon{border:0;background:none;color:var(--fg);padding:8px;border-radius:999px;cursor:pointer;display:grid;place-items:center;transition:transform .1s,color .2s}
+.icon:active{transform:scale(.92)}.icon:hover{color:#fff}.icon svg{width:22px;height:22px;fill:currentColor}
+.icon:disabled{opacity:.35;cursor:default}
+#artwrap{position:relative;width:100%;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#282828;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#art{position:relative;z-index:1;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .5s}
+#art.on{opacity:1}
+#artwrap .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+#artwrap .ph svg{width:30%;fill:currentColor}
+.meta{display:flex;align-items:center;gap:12px;min-width:0}
+.meta .txt{flex:1;min-width:0}
+.marquee{overflow:hidden;white-space:nowrap;mask-image:linear-gradient(90deg,#000 90%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 90%,transparent)}
+.marquee span{display:inline-block;padding-right:40px}
+.marquee.scroll span{animation:mq var(--d,12s) linear infinite}
+@keyframes mq{0%,15%{transform:translateX(0)}85%,100%{transform:translateX(var(--x))}}
+#title{font-size:22px;font-weight:700}
+#artist{color:var(--muted);font-size:15px;margin-top:2px}
+.seek{position:relative;height:16px;display:flex;align-items:center;cursor:pointer;touch-action:none}
+.seek .rail{position:absolute;left:0;right:0;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}
+.seek .fill{height:100%;width:0;background:var(--fg)}
+.seek .knob{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--fg);margin-left:-6px;left:0;opacity:0;transition:opacity .15s;box-shadow:0 2px 4px rgba(0,0,0,.5)}
+.seek:hover .fill,.seek.drag .fill{background:var(--accent)}
+.seek:hover .knob,.seek.drag .knob{opacity:1}
+.times{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:-4px}
+.ctl{display:flex;justify-content:space-between;align-items:center;padding:0 4px}
+.ctl .icon svg{width:32px;height:32px}
+#pp{width:68px;height:68px;background:var(--fg);color:#000}
+#pp svg{width:30px;height:30px}
+#pp:hover{transform:scale(1.04)}
+.bottom{display:flex;align-items:center;gap:10px;color:var(--muted)}
+.bottom .device{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--accent);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bottom .device svg{width:16px;height:16px;fill:currentColor;flex:none}
+#vol{width:90px;accent-color:var(--fg)}
+.chip{border:1px solid rgba(255,255,255,.3);background:none;color:var(--fg);border-radius:999px;font:inherit;font-size:11px;font-weight:700;padding:4px 10px;cursor:pointer}
+.chip[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#st{font-size:12px;color:var(--muted);text-align:center;min-height:1.4em}
+@media (hover:none){#volwrap{display:none}}
+/* Compact layout, used inside the Document Picture-in-Picture window */
+body.mini{padding:12px;background-attachment:scroll}
+body.mini #player{gap:10px;max-width:none}
+body.mini header,body.mini .bottom,body.mini #st{display:none}
+body.mini #artwrap{width:auto;height:calc(100vh - 150px);min-height:60px;aspect-ratio:1;align-self:center}
+body.mini #title{font-size:16px}body.mini #artist{font-size:13px}
+body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:26px}
+</style></head><body>
+<div id="player">
+  <header>
+    <button class="icon" id="pipbtn" title="Picture-in-picture" aria-label="Picture-in-picture"><svg viewBox="0 0 24 24"><path d="M19 7h-8v6h8V7zm2-4H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H3V5h18v14z"/></svg></button>
+    <div class="src"><span>Playing from</span><b id="album">Spotify</b></div>
+    <button class="chip" id="qbtn" title="Audio quality">LOSSLESS</button>
+  </header>
+  <div id="artwrap"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div><img id="art" alt=""></div>
+  <div class="meta">
+    <div class="txt">
+      <div class="marquee" id="titlebox"><span id="title">Spotify</span></div>
+      <div class="marquee" id="artistbox"><span id="artist">Press play to start listening</span></div>
+    </div>
+  </div>
+  <div>
+    <div class="seek" id="seek" role="slider" aria-label="Seek" tabindex="0"><div class="rail"><div class="fill" id="fill"></div></div><div class="knob" id="knob"></div></div>
+    <div class="times"><span id="pos">0:00</span><span id="len">0:00</span></div>
+  </div>
+  <div class="ctl">
+    <button class="icon" id="back" title="Back 10 s" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16.5" font-size="6.5" text-anchor="middle" font-family="sans-serif" font-weight="700">10</text></svg></button>
+    <button class="icon" id="prev" title="Previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+    <button class="icon" id="pp" title="Play/Pause (Space)" aria-label="Play/Pause"><svg viewBox="0 0 24 24"><path id="ppicon" d="M8 5v14l11-7z"/></svg></button>
+    <button class="icon" id="next" title="Next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+    <button class="icon" id="fwd" title="Forward 10 s" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16.5" font-size="6.5" text-anchor="middle" font-family="sans-serif" font-weight="700">10</text></svg></button>
+  </div>
+  <div class="bottom">
+    <div class="device"><svg viewBox="0 0 24 24"><path d="M4 6h16v10H4zM2 18h20v2H2z"/></svg><span id="device">Listening on your VM</span></div>
+    <span id="volwrap"><input type="range" id="vol" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
+  </div>
+  <div id="st"></div>
 </div>
-<div id="st"></div>
-<details><summary>Audio quality</summary>
-<label><input type="radio" name="q" value="lossless" checked> Lossless (FLAC, ~1–1.5 Mbps)</label>
-<label><input type="radio" name="q" value="opus"> Opus 256 kbps (if Wi-Fi is weak)</label>
-</details>
 <audio id="a" preload="none"></audio>
-</div><script>
-const $=id=>document.getElementById(id), a=$('a'), st=$('st');
-const PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
+<script>
+// Element refs are cached: in Document PiP the player lives in another document.
+const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
+  'ppicon','pp','prev','next','back','fwd','pipbtn','qbtn','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const setStatus=t=>{E.st.textContent=t};
 
 // ---- stream ----
-if(a.canPlayType('audio/ogg; codecs="flac"')===''){document.querySelector('[value=opus]').checked=true}
-const q=()=>document.querySelector('[name=q]:checked').value;
+const flacOK=a.canPlayType('audio/ogg; codecs="flac"')!=='';
+let quality=flacOK?(store.get('q')||'lossless'):'opus';
+function showQuality(){E.qbtn.textContent=quality==='lossless'?'LOSSLESS':'OPUS 256';E.qbtn.setAttribute('aria-pressed',quality==='lossless');
+  E.device.textContent='Listening on your VM · '+(quality==='lossless'?'FLAC 24-bit':'Opus 256 kbps')}
+showQuality();
+E.qbtn.onclick=()=>{if(!flacOK){setStatus('This browser can\'t play lossless; using Opus');return}
+  quality=quality==='lossless'?'opus':'lossless';store.set('q',quality);showQuality();if(wantStream)connect()};
 let wantStream=false;
-function connect(){wantStream=true;a.src='/stream/'+q()+'.ogg?t='+Date.now();return a.play().catch(e=>{st.textContent='Tap play again ('+e.name+')'})}
-document.querySelectorAll('[name=q]').forEach(r=>r.onchange=()=>{if(wantStream)connect()});
-a.addEventListener('error',()=>{if(wantStream){st.textContent='Reconnecting…';setTimeout(connect,2000)}});
-a.addEventListener('waiting',()=>{st.textContent='Buffering…'});
-a.addEventListener('playing',()=>{st.textContent=''});
+function connect(){wantStream=true;a.src='/stream/'+quality+'.ogg?t='+Date.now();return a.play().catch(e=>setStatus('Tap play again ('+e.name+')'))}
+a.addEventListener('error',()=>{if(wantStream){setStatus('Reconnecting…');setTimeout(connect,2000)}});
+a.addEventListener('waiting',()=>setStatus('Buffering…'));
+a.addEventListener('playing',()=>setStatus(''));
+a.volume=+(store.get('vol')||1);E.vol.value=a.volume;
+E.vol.oninput=()=>{a.volume=+E.vol.value;store.set('vol',E.vol.value)};
 // How far the speaker is behind Spotify: data buffered but not yet heard (+ capture/encode).
 function lag(){
   try{if(a.paused||!a.buffered.length)return 0;const d=a.buffered.end(a.buffered.length-1)-a.currentTime;
@@ -60,18 +121,36 @@ function lag(){
 }
 
 // ---- now playing ----
-let shown={}, pending=null, pendingKey=null, latest=null, fetchedAt=0;
+let shown={}, pending=null, pendingKey=null, latest=null, fetchedAt=0, artImg=null;
 async function api(path,method='GET'){const r=await fetch('api/'+path,{method,cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json()}
+function marquee(box){
+  const s=box.firstElementChild;box.classList.remove('scroll');
+  const over=s.scrollWidth-box.clientWidth;
+  if(over>4){box.style.setProperty('--x',-(over+40)+'px');box.style.setProperty('--d',Math.max(8,over/25)+'s');box.classList.add('scroll')}
+}
+// Tint the background with the album art's dominant (saturated) colour, like Spotify does.
+function tint(img){
+  try{const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d');x.drawImage(img,0,0,24,24);
+    const d=x.getImageData(0,0,24,24).data;let r=0,g=0,b=0,w=0;
+    for(let i=0;i<d.length;i+=4){const mx=Math.max(d[i],d[i+1],d[i+2]),mn=Math.min(d[i],d[i+1],d[i+2]),s=mx?(mx-mn)/mx:0,k=s*s*(mx/255)+.02;
+      r+=d[i]*k;g+=d[i+1]*k;b+=d[i+2]*k;w+=k}
+    r/=w;g/=w;b/=w;const m=Math.max(r,g,b),f=m>150?150/m:1; // keep it dark enough for white text
+    document.documentElement.style.setProperty('--tint',`rgb(${r*f|0},${g*f|0},${b*f|0})`);
+    if(pipDoc)pipDoc.documentElement.style.setProperty('--tint',`rgb(${r*f|0},${g*f|0},${b*f|0})`);
+  }catch(e){}
+}
+E.art.onload=()=>{E.art.classList.add('on');artImg=E.art;tint(E.art)};
 function show(n){
   shown=n;
-  if(!n.running){$('title').textContent='Spotify is not running';$('artist').textContent='Open it in the desktop tab';return}
-  $('title').textContent=n.title||'—';$('artist').textContent=[n.artist,n.album].filter(Boolean).join(' · ');
-  if(n.art&&$('art').getAttribute('src')!==n.art)$('art').src=n.art;
+  if(!n.running){E.title.textContent='Spotify is not running';E.artist.textContent='Open it in the desktop tab';E.album.textContent='Spotify';return}
+  E.title.textContent=n.title||'—';E.artist.textContent=n.artist||'';E.album.textContent=n.album||'Spotify';
+  document.title=(n.title?n.title+' · '+n.artist:'Spotify Audio');
+  if(n.art&&E.art.getAttribute('src')!==n.art){E.art.classList.remove('on');E.art.src=n.art}
+  requestAnimationFrame(()=>{marquee(E.titlebox);marquee(E.artistbox)});
   if(ms)ms.metadata=new MediaMetadata({title:n.title,artist:n.artist,album:n.album,artwork:n.art?[{src:n.art,sizes:'640x640',type:'image/jpeg'}]:[]});
 }
 function update(n){
   latest=n;fetchedAt=performance.now();
-  // Hold a track change back until the audio we're hearing reaches it.
   // Polls keep arriving while we wait, so only (re)arm the timer when the target track changes.
   const key=n.running+'|'+n.trackid;
   if(key===shown.running+'|'+shown.trackid){clearTimeout(pending);pendingKey=null}
@@ -79,37 +158,117 @@ function update(n){
     clearTimeout(pending);pendingKey=key;const d=shown.trackid?lag():0;
     pending=setTimeout(()=>{pendingKey=null;show(latest)},d*1000);
   }
-  $('ppicon').setAttribute('d',wantStream&&n.status==='Playing'?PAUSE:PLAY);
-  if(ms)ms.playbackState=n.status==='Playing'?'playing':'paused';
+  const playing=wantStream&&!a.paused&&n.status==='Playing';
+  E.ppicon.setAttribute('d',playing?PAUSE:PLAY);
+  if(ms){ms.playbackState=n.status==='Playing'?'playing':'paused';
+    try{if(shown.length)ms.setPositionState({duration:shown.length,position:heardPos(),playbackRate:1})}catch(e){}}
 }
-let lastSame=0,lastSameAt=0; // position of the shown track at its last poll, used until a pending change lands
-function tick(){
-  requestAnimationFrame(tick);
-  if(!latest||!shown.running)return;
+// Position of what you're hearing right now (Spotify's position minus the stream delay).
+let lastSame=0,lastSameAt=0;
+function heardPos(){
+  if(!latest||!shown.running)return 0;
   let p;
   if(shown.trackid===latest.trackid){
     p=latest.position;if(latest.status==='Playing')p+=(performance.now()-fetchedAt)/1000;
     p-=lag();lastSame=p;lastSameAt=performance.now();
-  }else p=lastSame+(latest.status==='Playing'?(performance.now()-lastSameAt)/1000:0); // old track still audible: keep it moving
-  p=Math.min(shown.length,Math.max(0,p));
-  $('pos').textContent=fmt(p);$('len').textContent=fmt(shown.length);
-  $('fill').style.width=(shown.length?100*p/shown.length:0)+'%';
+  }else p=lastSame+(latest.status==='Playing'?(performance.now()-lastSameAt)/1000:0); // old track still audible
+  return Math.min(shown.length||0,Math.max(0,p));
 }
-async function poll(){try{update(await api('now'))}catch(e){st.textContent='Controls unavailable ('+e.message+')'}}
-async function act(x){try{update(await api(x,'POST'));setTimeout(poll,600)}catch(e){st.textContent='Command failed ('+e.message+')'}}
+let dragPos=null;
+function render(){
+  const len=shown.length||0, p=dragPos!=null?dragPos:heardPos(), pct=len?100*p/len:0;
+  E.pos.textContent=fmt(p);E.len.textContent=fmt(len);
+  E.fill.style.width=pct+'%';E.knob.style.left=pct+'%';
+  E.seek.setAttribute('aria-valuenow',Math.round(p));
+}
+async function poll(){try{update(await api('now'))}catch(e){setStatus('Controls unavailable ('+e.message+')')}}
+async function act(x){try{update(await api(x,'POST'));setTimeout(poll,600)}catch(e){setStatus('Command failed ('+e.message+')')}}
+const seekTo=s=>act('seek?pos='+Math.max(0,s+lag()).toFixed(1)); // aim so you *hear* position s
+
+// ---- seek bar (drag/tap) ----
+function posFromEvent(e){const r=E.seek.getBoundingClientRect();return Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))*(shown.length||0)}
+E.seek.addEventListener('pointerdown',e=>{if(!shown.length)return;E.seek.setPointerCapture(e.pointerId);E.seek.classList.add('drag');dragPos=posFromEvent(e)});
+E.seek.addEventListener('pointermove',e=>{if(dragPos!=null)dragPos=posFromEvent(e)});
+E.seek.addEventListener('pointerup',e=>{if(dragPos==null)return;const p=posFromEvent(e);dragPos=null;E.seek.classList.remove('drag');
+  if(latest&&latest.trackid===shown.trackid)seekTo(p)});
+E.seek.addEventListener('pointercancel',()=>{dragPos=null;E.seek.classList.remove('drag')});
 
 // ---- buttons ----
-$('pp').onclick=async()=>{
+async function playPause(){
   if(!wantStream||a.paused){await connect();if(latest&&latest.status!=='Playing')act('play');return}
   act('playpause');
-};
-$('next').onclick=()=>act('next');$('prev').onclick=()=>act('previous');
-if(ms){
-  // Lock screen / notification buttons drive Spotify itself; the live stream keeps running.
-  ms.setActionHandler('play',()=>{if(a.paused)connect();act('play')});
-  ms.setActionHandler('pause',()=>act('pause'));
-  ms.setActionHandler('nexttrack',()=>act('next'));
-  ms.setActionHandler('previoustrack',()=>act('previous'));
 }
-poll();setInterval(poll,2000);requestAnimationFrame(tick);
+E.pp.onclick=playPause;
+E.next.onclick=()=>act('next');E.prev.onclick=()=>act('previous');
+E.back.onclick=()=>seekTo(heardPos()-10);E.fwd.onclick=()=>seekTo(heardPos()+10);
+function keys(e){
+  if(e.target.closest&&e.target.closest('input'))return;
+  if(e.code==='Space'){e.preventDefault();playPause()}
+  else if(e.code==='ArrowRight')e.shiftKey?act('next'):seekTo(heardPos()+10);
+  else if(e.code==='ArrowLeft')e.shiftKey?act('previous'):seekTo(heardPos()-10);
+}
+document.addEventListener('keydown',keys);
+if(ms){
+  // Lock screen / notification / PiP buttons drive Spotify itself; the live stream keeps running.
+  const h={play:()=>{if(a.paused)connect();act('play')},pause:()=>act('pause'),nexttrack:()=>act('next'),previoustrack:()=>act('previous'),
+    seekbackward:()=>seekTo(heardPos()-10),seekforward:()=>seekTo(heardPos()+10),seekto:d=>seekTo(d.seekTime)};
+  for(const k in h){try{ms.setActionHandler(k,h[k])}catch(e){}}
+}
+
+// ---- picture-in-picture ----
+// Chrome/Edge desktop: Document PiP holds the real (compact) player with working buttons.
+// Elsewhere (Android Chrome, Safari, Firefox*): a canvas "video" of the art + title goes into
+// video PiP, and its play/next/previous buttons come from the Media Session handlers above.
+let pipWin=null, pipDoc=null, pipVideo=null, pipCanvas=null, pipTimer=null;
+async function openDocPip(){
+  pipWin=await documentPictureInPicture.requestWindow({width:340,height:440});pipDoc=pipWin.document;
+  [...document.styleSheets].forEach(s=>{const st=pipDoc.createElement('style');st.textContent=[...s.cssRules].map(r=>r.cssText).join('\n');pipDoc.head.append(st)});
+  pipDoc.documentElement.style.cssText=document.documentElement.style.cssText;
+  pipDoc.body.className='mini';pipDoc.body.append(E.player);pipDoc.title=document.title;
+  pipDoc.addEventListener('keydown',keys);
+  const ph=document.createElement('div');ph.id='pipnote';ph.style.cssText='margin:auto;color:var(--muted);text-align:center';
+  ph.innerHTML='Playing in picture-in-picture<br><br>';const back=document.createElement('button');back.className='chip';back.textContent='Bring it back';
+  back.onclick=()=>pipWin&&pipWin.close();ph.append(back);document.body.append(ph);
+  setTimeout(()=>{marquee(E.titlebox);marquee(E.artistbox)},50);
+  pipWin.addEventListener('pagehide',()=>{document.body.prepend(E.player);ph.remove();pipWin=pipDoc=null;
+    setTimeout(()=>{marquee(E.titlebox);marquee(E.artistbox)},50)});
+}
+function drawPip(){
+  const c=pipCanvas,x=c.getContext('2d'),W=c.width,H=c.height,S=W;
+  x.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--tint')||'#333';x.fillRect(0,0,W,H);
+  const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(18,18,18,0)');g.addColorStop(1,'rgba(18,18,18,.95)');x.fillStyle=g;x.fillRect(0,0,W,H);
+  const A=S*.62,ax=(W-A)/2,ay=S*.08;
+  if(artImg&&artImg.complete&&artImg.naturalWidth)x.drawImage(artImg,ax,ay,A,A);else{x.fillStyle='#282828';x.fillRect(ax,ay,A,A)}
+  x.fillStyle='#fff';x.textAlign='center';x.font='700 '+(S*.06|0)+'px system-ui,sans-serif';
+  const clip=(t,max)=>{if(x.measureText(t).width<=max)return t;while(t.length&&x.measureText(t+'…').width>max)t=t.slice(0,-1);return t+'…'};
+  x.fillText(clip(shown.title||'Spotify',W*.9),W/2,ay+A+S*.1);
+  x.fillStyle='#b3b3b3';x.font=(S*.045|0)+'px system-ui,sans-serif';x.fillText(clip(shown.artist||'',W*.9),W/2,ay+A+S*.165);
+  const len=shown.length||0,p=heardPos(),bw=W*.8,bx=(W-bw)/2,by=H-S*.07;
+  x.fillStyle='rgba(255,255,255,.25)';x.fillRect(bx,by,bw,S*.012);x.fillStyle='#fff';x.fillRect(bx,by,len?bw*p/len:0,S*.012);
+}
+async function openVideoPip(){
+  if(!pipVideo){
+    pipCanvas=document.createElement('canvas');pipCanvas.width=480;pipCanvas.height=480;drawPip();
+    pipVideo=document.createElement('video');pipVideo.muted=true;pipVideo.playsInline=true;pipVideo.srcObject=pipCanvas.captureStream(4);
+    pipVideo.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';document.body.append(pipVideo);
+    pipVideo.addEventListener('leavepictureinpicture',()=>{clearInterval(pipTimer);pipTimer=null});
+  }
+  drawPip();pipTimer=pipTimer||setInterval(drawPip,500); // timers keep running in the background while audio plays
+  await pipVideo.play();await pipVideo.requestPictureInPicture();
+}
+const canDocPip='documentPictureInPicture' in window;
+const canVideoPip=document.pictureInPictureEnabled&&'captureStream' in HTMLCanvasElement.prototype;
+if(!canDocPip&&!canVideoPip)E.pipbtn.disabled=true;
+E.pipbtn.onclick=async()=>{
+  try{
+    if(pipWin){pipWin.close();return}
+    if(document.pictureInPictureElement){await document.exitPictureInPicture();return}
+    if(!wantStream||a.paused)connect(); // PiP is only useful with sound on; not awaited so the tap still counts for PiP
+    if(canDocPip)await openDocPip();else await openVideoPip();
+  }catch(e){setStatus('Picture-in-picture failed ('+e.name+')')}
+};
+
+window.addEventListener('resize',()=>{marquee(E.titlebox);marquee(E.artistbox)});
+// Timer instead of requestAnimationFrame: keeps running in a PiP window and (throttled) in the background.
+poll();setInterval(poll,2000);setInterval(()=>{try{render()}catch(e){}},250);
 </script></body></html>
