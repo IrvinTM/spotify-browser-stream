@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#121212">
 <title>Spotify Audio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%231ed760'/%3E%3Cpath d='M10 6v8.3A3 3 0 1 0 12 17V9h3V6z' fill='%23000'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#121212;--fg:#fff;--muted:#b3b3b3;--dim:#535353;--accent:#1ed760;--tint:#404040}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -108,7 +109,7 @@ showQuality();
 E.qbtn.onclick=()=>{if(!flacOK){setStatus('This browser can\'t play lossless; using Opus');return}
   quality=quality==='lossless'?'opus':'lossless';store.set('q',quality);showQuality();if(wantStream)connect()};
 let wantStream=false;
-function connect(){wantStream=true;a.src='/stream/'+quality+'.ogg?t='+Date.now();return a.play().catch(e=>setStatus('Tap play again ('+e.name+')'))}
+function connect(){wantStream=true;a.src='stream/'+quality+'.ogg?t='+Date.now();return a.play().catch(e=>setStatus('Tap play again ('+e.name+')'))}
 a.addEventListener('error',()=>{if(wantStream){setStatus('Reconnecting…');setTimeout(connect,2000)}});
 a.addEventListener('waiting',()=>setStatus('Buffering…'));
 a.addEventListener('playing',()=>setStatus(''));

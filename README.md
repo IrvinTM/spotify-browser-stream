@@ -11,7 +11,7 @@ Spotify runs on a Linux VM (inside a KasmVNC web desktop). Its audio is captured
  │ tab 2: /audio/ page   │◄────────────►│   │                            │ (PULSE)      │
  │  art, title, ⏮ ⏯ ⏭    │              │   ├─/audio/      static page   ▼              │
  └──────────────────────┘              │   ├─/audio/api/  spotify-control ◄─ MPRIS     │
-                                        │   └─/stream/     Icecast ◄─ ffmpeg ◄─ parec   │
+                                        │   └─/audio/stream/ Icecast ◄─ ffmpeg ◄─ parec │
                                         │                   FLAC / Opus    "spotify" sink│
                                         └──────────────────────────────────────────────┘
 ```
@@ -22,7 +22,8 @@ Spotify runs on a Linux VM (inside a KasmVNC web desktop). Its audio is captured
 | `bin/spotify-stream` + `systemd/spotify-stream.service` | Captures the sink at 24-bit and pushes two Icecast mounts: `/lossless.ogg` (FLAC) and `/opus.ogg` (Opus 256 kbps) |
 | `bin/spotify-control` + `systemd/spotify-control.service` | Python (stdlib only) API on `127.0.0.1:8010`: now playing, play/pause/next/previous, seek, album-art proxy. Talks to Spotify over MPRIS with `busctl` |
 | `web/index.html` | The listening page (see below) |
-| `caddy/audio.caddy` | Routes `/audio/`, `/audio/api/*`, `/stream/*` behind HTTP basic auth |
+| `caddy/audio.caddy` | Routes `/audio/`, `/audio/api/*`, `/audio/stream/*` behind HTTP basic auth, and answers `/favicon.ico` |
+| `fail2ban/` | Optional jail that bans wrong-password attempts (not a browser's normal password-less first request) |
 
 Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: ~1–1.5 Mbps lossless, ~0.3 Mbps Opus.
 
@@ -131,7 +132,19 @@ sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl restart caddy && systemctl is-active caddy
 ```
 
+> Keep the stream under `/audio/`. Browsers only send saved basic-auth credentials automatically to the folder where you logged in, so a stream outside `/audio/` gets a 401 on the first press of play (the page then plays nothing until reloaded). If the desktop has its own login on the same host, the browser can also send the wrong password across, which is why the favicon is answered without auth.
+>
 > Caddy 2.6 calls the directive `basicauth`; 2.8+ renamed it `basic_auth`. Prefer `restart` over `reload`: Caddy 2.6.2 crashed on `reload` while a stream was open, taking the desktop down with it.
+
+### 5b. fail2ban (optional)
+
+```bash
+sudo cp fail2ban/caddy-auth.conf /etc/fail2ban/filter.d/
+sudo cp fail2ban/caddy-auth.local /etc/fail2ban/jail.d/     # edit logpath first
+sudo fail2ban-client reload && sudo fail2ban-client status caddy-auth
+```
+
+The filter only matches 401 responses to requests that sent an `Authorization` header, i.e. a wrong password. Caddy logs that header (redacted) when present.
 
 ### 6. Spotify
 
@@ -173,4 +186,6 @@ python3 -c "s=open('src.raw','rb').read();r=open('rec.raw','rb').read();print('b
 | Desktop and page both down after a Caddy change | `sudo systemctl restart caddy` (see note in step 5) |
 | Lossless stutters on weak Wi-Fi | Pick Opus 256 kbps under "Audio quality" on the page |
 | Browser can't play Ogg FLAC (Safari) | The page switches to Opus automatically |
+| Banned by fail2ban after normal use | Use `fail2ban/`: it only counts 401s that carried a password. Unban: `sudo fail2ban-client set caddy-auth unbanip <ip>` |
+| First play does nothing until reload | Stream URL outside `/audio/` (see the note in step 5) |
 | Services | `systemctl --user status spotify-stream spotify-control`, `journalctl --user -u spotify-stream` |
