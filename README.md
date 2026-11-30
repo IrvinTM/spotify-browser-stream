@@ -21,7 +21,7 @@ Spotify runs on a Linux VM (inside a KasmVNC web desktop). Its audio is captured
 | `pipewire/50-spotify-sink.conf` | Virtual output `spotify` at 44.1 kHz (Spotify's native rate) so nothing is resampled |
 | `bin/spotify-stream` + `systemd/spotify-stream.service` | Captures the sink at 24-bit and pushes two Icecast mounts: `/lossless.ogg` (FLAC) and `/opus.ogg` (Opus 256 kbps) |
 | `bin/spotify-control` + `systemd/spotify-control.service` | Python (stdlib only) API on `127.0.0.1:8010`: now playing, play/pause/next/previous, seek, album-art proxy. Talks to Spotify over MPRIS with `busctl` |
-| `web/index.html` | The listening page (see below) |
+| `web/index.html` + `web/lowlat.js` | The listening page (see below) and its low-latency audio player |
 | `caddy/audio.caddy` | Routes `/audio/`, `/audio/api/*`, `/audio/stream/*` behind HTTP basic auth, and answers `/favicon.ico` |
 | `fail2ban/` | Optional jail that bans wrong-password attempts (not a browser's normal password-less first request) |
 
@@ -37,7 +37,8 @@ Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: 
   - Chrome/Edge desktop: a floating mini player with working buttons (Document Picture-in-Picture).
   - Android Chrome and Safari: a floating window with art, title and progress; its play/next/previous buttons control Spotify.
   - Firefox has no picture-in-picture API for pages, so the button is disabled there.
-- Title, art and progress are delayed to match what you hear (the stream runs 2–5 s behind Spotify).
+- **Low latency (~0.3 s from Spotify to your speaker)**: `lowlat.js` fetches the Ogg stream itself, decodes it with WebCodecs (FLAC stays bit-exact) and plays it through Web Audio with a small self-adjusting buffer, dropping any backlog (e.g. Icecast's connect burst). Browsers without WebCodecs FLAC/Opus, or the LOW LATENCY chip switched off, fall back to a plain `<audio>` element (1–3 s, browser-dependent).
+- Title, art and progress are delayed by the measured latency so they change when you hear the change.
 
 Not possible over MPRIS: shuffle/repeat (Spotify ignores them), liking songs, and the queue.
 
@@ -165,6 +166,17 @@ pactl move-sink-input "$id" spotify
 - Tab 2: `https://<host>/audio/` — log in with the listen password, press ⏯.
 
 Audio is 2–5 s behind the controls; the page delays the title/art change to match what you hear.
+
+## Latency
+
+Measured end to end (beep into the sink → detected in headless Chromium, median of 6, local network):
+
+| Player | FLAC | Opus 256 |
+|---|---|---|
+| `<audio>` element | 0.2–3.6 s (varies run to run) | ~2.0 s |
+| `lowlat.js` | **0.26 s** | **0.26 s** |
+
+Where the old delay came from: Chrome buffers live `<audio>` streams by its own rules, Icecast's connect burst is played through (128 KB ≈ 4 s of Opus), ffmpeg's default 1 s Ogg pages, and the page trusting `audio.buffered` (Chrome reports Ogg granule time there, so the computed lag was nonsense and capped at 10 s). The server side is now ~0.1 s: `parec --latency-msec=20`, FLAC `-frame_size 1152`, Opus `-frame_duration 10`, Ogg `-page_duration 20000`.
 
 ## Verifying it's lossless
 
