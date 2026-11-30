@@ -1,11 +1,12 @@
 #!/bin/bash
 # Capture the "spotify" sink bit-exact at 44.1 kHz / 24-bit and push it to Icecast:
 #   /lossless.ogg  FLAC (lossless)     /opus.ogg  Opus 256 kbps (low-bandwidth fallback)
+# Small frames/pages and a short capture buffer keep the server side at ~0.1 s of delay.
 set -o pipefail
 ICE="icecast://source:${SOURCE_PASS}@127.0.0.1:8000"
-parec -d spotify.monitor --raw --format=s32le --rate=44100 --channels=2 --latency-msec=50 |
+parec -d spotify.monitor --raw --format=s32le --rate=44100 --channels=2 --latency-msec=20 |
 ffmpeg -hide_banner -loglevel warning -f s32le -ar 44100 -ac 2 -i - \
-  -map 0 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -compression_level 5 \
-    -content_type application/ogg -ice_name "Spotify lossless" -f ogg "$ICE/lossless.ogg" \
-  -map 0 -c:a libopus -b:a 256k -vbr on -application audio \
-    -content_type application/ogg -ice_name "Spotify opus" -f ogg "$ICE/opus.ogg"
+  -map 0 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -compression_level 5 -frame_size 1152 \
+    -content_type application/ogg -ice_name "Spotify lossless" -f ogg -page_duration 20000 "$ICE/lossless.ogg" \
+  -map 0 -c:a libopus -b:a 256k -vbr on -application audio -frame_duration 10 \
+    -content_type application/ogg -ice_name "Spotify opus" -f ogg -page_duration 20000 "$ICE/opus.ogg"
