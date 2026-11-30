@@ -1,20 +1,24 @@
+	# Browsers request this on every page; answering it avoids 401s from the desktop login
+	handle /favicon.ico {
+		respond 204
+	}
 	# Spotify audio stream (Icecast on 127.0.0.1:8000)
-	@audio path /audio /audio/* /stream/*
+	@audio path /audio /audio/*
 	handle @audio {
 		basicauth {
 			<USER> <BCRYPT_HASH>
 		}
 		redir /audio /audio/
+		handle_path /audio/stream/* {
+			reverse_proxy 127.0.0.1:8000 {
+				flush_interval -1
+			}
+		}
 		handle_path /audio/api/* {
 			reverse_proxy 127.0.0.1:8010
 		}
 		handle_path /audio/* {
 			root * /srv/audio
 			file_server
-		}
-		handle_path /stream/* {
-			reverse_proxy 127.0.0.1:8000 {
-				flush_interval -1
-			}
 		}
 	}
