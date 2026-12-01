@@ -30,8 +30,8 @@ Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: 
 ## The listening page
 
 - Spotify-style now-playing screen: album art, background tinted from the art's colours, scrolling long titles.
-- Controls: play/pause, previous/next, ±10 s, a draggable seek bar, local volume (desktop), LOSSLESS / OPUS 256 toggle.
-- Keyboard: `Space` play/pause, `←`/`→` ±10 s, `Shift+←`/`Shift+→` previous/next.
+- Controls: play/pause, previous/next, ±10 s, a draggable seek bar, local volume (desktop), LOSSLESS / OPUS 256 toggle, and a lyrics button (🎤) that opens a Google search for the current song's lyrics in a new tab.
+- Keyboard: `Space` play/pause, `←`/`→` ±10 s, `Shift+←`/`Shift+→` previous/next, `L` lyrics.
 - Phone lock screen and notification: art, title and controls (Media Session).
 - **Picture-in-picture** (button at top left):
   - Chrome/Edge desktop: a floating mini player with working buttons (Document Picture-in-Picture).

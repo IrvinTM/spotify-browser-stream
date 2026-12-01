@@ -25,6 +25,7 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #artwrap .ph svg{width:30%;fill:currentColor}
 .meta{display:flex;align-items:center;gap:12px;min-width:0}
 .meta .txt{flex:1;min-width:0}
+#lyrics{color:var(--muted);flex:none}#lyrics:hover{color:var(--fg)}
 .marquee{overflow:hidden;white-space:nowrap;mask-image:linear-gradient(90deg,#000 90%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 90%,transparent)}
 .marquee span{display:inline-block;padding-right:40px}
 .marquee.scroll span{animation:mq var(--d,12s) linear infinite}
@@ -71,6 +72,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
       <div class="marquee" id="titlebox"><span id="title">Spotify</span></div>
       <div class="marquee" id="artistbox"><span id="artist">Press play to start listening</span></div>
     </div>
+    <button class="icon" id="lyrics" title="Lyrics (L)" aria-label="Search lyrics" disabled><svg viewBox="0 0 24 24"><path d="M13.4 10.6a4 4 0 1 1 5.65-5.65 4 4 0 0 1-5.65 5.65zm-1.7-1.9L3.3 18.4a1.5 1.5 0 0 0 .1 2.1l.1.1a1.5 1.5 0 0 0 2.1.1l9.7-8.4a6 6 0 0 1-3.6-3.6zM14.5 6.5l3 3 .7-.7-3-3z"/></svg></button>
   </div>
   <div>
     <div class="seek" id="seek" role="slider" aria-label="Seek" tabindex="0"><div class="rail"><div class="fill" id="fill"></div></div><div class="knob" id="knob"></div></div>
@@ -95,7 +97,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','qbtn','fastbtn','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -168,6 +170,7 @@ function tint(img){
 E.art.onload=()=>{E.art.classList.add('on');artImg=E.art;tint(E.art)};
 function show(n){
   shown=n;
+  E.lyrics.disabled=!(n.running&&n.title);
   if(!n.running){E.title.textContent='Spotify is not running';E.artist.textContent='Open it in the desktop tab';E.album.textContent='Spotify';return}
   E.title.textContent=n.title||'—';E.artist.textContent=n.artist||'';E.album.textContent=n.album||'Spotify';
   document.title=(n.title?n.title+' · '+n.artist:'Spotify Audio');
@@ -228,12 +231,20 @@ function playPause(){
 }
 E.pp.onclick=playPause;
 E.next.onclick=()=>act('next');E.prev.onclick=()=>act('previous');
+// Google search for the lyrics of the song being heard. Drop Spotify's " - Remastered 2011"-style suffixes.
+function lyrics(){
+  if(!shown.title)return;
+  const q=`${shown.title.replace(/ - .*$/,'')} ${(shown.artist||'').split(',')[0]} lyrics`;
+  window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank','noopener');
+}
+E.lyrics.onclick=lyrics;
 E.back.onclick=()=>seekTo(heardPos()-10);E.fwd.onclick=()=>seekTo(heardPos()+10);
 function keys(e){
   if(e.target.closest&&e.target.closest('input'))return;
   if(e.code==='Space'){e.preventDefault();playPause()}
   else if(e.code==='ArrowRight')e.shiftKey?act('next'):seekTo(heardPos()+10);
   else if(e.code==='ArrowLeft')e.shiftKey?act('previous'):seekTo(heardPos()-10);
+  else if(e.code==='KeyL'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)lyrics();
 }
 document.addEventListener('keydown',keys);
 if(ms){
