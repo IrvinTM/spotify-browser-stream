@@ -37,6 +37,7 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #artwrap .ph svg{width:30%;fill:currentColor}
 #orb{position:absolute;inset:0;z-index:1;width:100%;height:100%;display:none}
 #artwrap.noart #orb{display:block}
+#artwrap.noart{background:none;box-shadow:none}#artwrap.noart .ph{display:none}
 #viz{position:absolute;left:0;right:0;bottom:0;width:100%;height:32%;z-index:2;pointer-events:none;opacity:0;transition:opacity .4s}
 #viz.on{opacity:1}
 #fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
@@ -348,8 +349,8 @@ const FS_DRAW={
   // Square cover with a glow that pulses in colour, over a mirrored equalizer.
   cover({g,w,h,dpr,bass,cx}){
     const s=Math.min(w*.78,h*.6), ay=h*.06+s/2, sz=s*(1+bass*.03);
-    g.save();g.shadowColor=`hsl(${fsHue} 90% 55%)`;g.shadowBlur=(15+bass*60)*dpr;g.fillStyle='#000';
-    g.beginPath();g.roundRect(cx-sz/2,ay-sz/2,sz,sz,10*dpr);g.fill();g.restore();
+    if(artReady()){g.save();g.shadowColor=`hsl(${fsHue} 90% 55%)`;g.shadowBlur=(15+bass*60)*dpr;g.fillStyle='#000';
+    g.beginPath();g.roundRect(cx-sz/2,ay-sz/2,sz,sz,10*dpr);g.fill();g.restore()}
     drawArt(g,cx,ay,sz,10*dpr);
     const top=ay+s/2+18*dpr, hb=h-top-6*dpr;if(hb<20*dpr)return;
     const N=48, gap=3*dpr, bw=(s-gap*(N-1))/N, mid=top+hb/2;
@@ -383,8 +384,8 @@ const FS_DRAW={
     }
     g.globalCompositeOperation='source-over';
     const s=m*.36*(1+bass*.05);
-    g.save();g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=30*dpr;g.fillStyle='#000';
-    g.beginPath();g.roundRect(cx-s/2,cy-s/2,s,s,8*dpr);g.fill();g.restore();
+    if(artReady()){g.save();g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=30*dpr;g.fillStyle='#000';
+    g.beginPath();g.roundRect(cx-s/2,cy-s/2,s,s,8*dpr);g.fill();g.restore()}
     drawArt(g,cx,cy,s,8*dpr);
   },
   // Circular art that throws out coloured ripples on each beat, ringed by dancing dots.
@@ -506,10 +507,11 @@ function orbLevel(){
   }else v=streaming()&&latest&&latest.status==='Playing'?.35+.2*Math.sin(performance.now()/350):.15;  // no analyser: breathe
   orbLvl+=(v-orbLvl)*.25;return orbLvl;
 }
-function drawOrb(g,x,y,s,t,lvl){
+// Transparent around the glow so it blends into whatever is behind; `solid` adds a dark backdrop (lock-screen image).
+function drawOrb(g,x,y,s,t,lvl,solid){
   g.save();
-  const bg=g.createRadialGradient(x,y,0,x,y,s*.75);bg.addColorStop(0,'#1a0b2e');bg.addColorStop(1,'#05030a');
-  g.fillStyle=bg;g.fillRect(x-s/2,y-s/2,s,s);
+  if(solid){const bg=g.createRadialGradient(x,y,0,x,y,s*.75);bg.addColorStop(0,'#1a0b2e');bg.addColorStop(1,'#05030a');
+    g.fillStyle=bg;g.fillRect(x-s/2,y-s/2,s,s)}
   g.globalCompositeOperation='lighter';
   const R=s*.3;
   for(const [c,sp,ph] of ORB_BLOBS){
@@ -532,14 +534,15 @@ function orbFrame(){
   const w=Math.round(cv.clientWidth*dpr), h=Math.round(cv.clientHeight*dpr);
   if(w&&h){
     if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
-    drawOrb(cv.getContext('2d'),w/2,h/2,Math.max(w,h),performance.now()/1000,orbLevel());
+    const og=cv.getContext('2d');og.clearRect(0,0,w,h);
+    drawOrb(og,w/2,h/2,Math.min(w,h),performance.now()/1000,orbLevel());
   }
   orbRaf=win.requestAnimationFrame(orbFrame);
 }
 document.addEventListener('visibilitychange',()=>{if(!orbRaf)orbFrame()});
 // A still of the orb for the phone lock screen / notification, which need an image URL.
 function orbImage(){
-  if(!orbPng){const c=document.createElement('canvas');c.width=c.height=512;drawOrb(c.getContext('2d'),256,256,512,1.2,.5);orbPng=c.toDataURL('image/png')}
+  if(!orbPng){const c=document.createElement('canvas');c.width=c.height=512;drawOrb(c.getContext('2d'),256,256,512,1.2,.5,true);orbPng=c.toDataURL('image/png')}
   return orbPng;
 }
 function setNoArt(on){
