@@ -25,6 +25,16 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #artwrap .ph svg{width:30%;fill:currentColor}
 #viz{position:absolute;left:0;right:0;bottom:0;width:100%;height:32%;z-index:2;pointer-events:none;opacity:0;transition:opacity .4s}
 #viz.on{opacity:1}
+#fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
+  background:radial-gradient(ellipse at 50% 40%,var(--tint) 0%,#000 75%);color:var(--fg)}
+#fs[hidden]{display:none}
+#fs .fsmain{position:relative;flex:1;min-height:0}
+#fsspec{position:absolute;inset:0;width:100%;height:100%}
+#fsart{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;object-fit:cover;box-shadow:0 0 40px rgba(0,0,0,.6)}
+#fswave{width:100%;height:110px;display:block;border-radius:8px;background:rgba(0,0,0,.35)}
+.fsread{width:100%;max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:10px;color:var(--muted);text-align:center;text-transform:uppercase;letter-spacing:.08em}
+.fsread b{display:block;font-size:16px;color:var(--fg);font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none;white-space:nowrap}
+#vizbtn{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 #vizbtn{padding:4px;color:var(--muted)}#vizbtn svg{width:20px;height:20px}#vizbtn[aria-pressed=true]{color:var(--accent)}
 .meta{display:flex;align-items:center;gap:12px;min-width:0}
 .meta .txt{flex:1;min-width:0}
@@ -90,18 +100,28 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
   </div>
   <div class="bottom">
     <div class="device"><svg viewBox="0 0 24 24"><path d="M4 6h16v10H4zM2 18h20v2H2z"/></svg><span id="device">Listening on your VM</span></div>
-    <button class="icon" id="vizbtn" title="Visualizer (V)" aria-label="Visualizer" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14h3v7H3zm5-6h3v13H8zm5 3h3v10h-3zm5-8h3v18h-3z"/></svg></button>
+    <button class="icon" id="vizbtn" title="Visualizer (V) · hold for full screen (Shift+V)" aria-label="Visualizer" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14h3v7H3zm5-6h3v13H8zm5 3h3v10h-3zm5-8h3v18h-3z"/></svg></button>
     <button class="chip" id="fastbtn" title="Low latency (~0.3 s). Turn off to use the browser's standard player." hidden>LOW LATENCY</button>
     <span id="volwrap"><input type="range" id="vol" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
   </div>
   <div id="st"></div>
+</div>
+<div id="fs" hidden>
+  <header>
+    <button class="icon" id="fsclose" title="Close (Esc)" aria-label="Close visualizer"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
+    <div class="src"><span>Visualizer</span><b id="fstitle">Spotify</b></div>
+    <span style="width:38px"></span>
+  </header>
+  <div class="fsmain"><canvas id="fsspec"></canvas><img id="fsart" alt=""></div>
+  <canvas id="fswave"></canvas>
+  <div class="fsread"><span>Peak<b id="fspk">—</b></span><span>RMS<b id="fsrms">—</b></span><span>Dominant<b id="fshz">—</b></span><span>Note<b id="fsnote">—</b></span></div>
 </div>
 <audio id="a" preload="none"></audio>
 <script src="lowlat.js"></script>
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','fs','fsclose','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -197,7 +217,114 @@ function setViz(on){
   if(on&&!usingLL&&streaming())hookElement();
   vizKick();
 }
-E.vizbtn.onclick=()=>setViz(!vizOn);
+// Hold the button for the full-screen visualizer; a normal tap toggles the bars on the art.
+let holdT=0, held=false;
+E.vizbtn.onpointerdown=()=>{held=false;clearTimeout(holdT);holdT=setTimeout(()=>{held=true;if(navigator.vibrate)navigator.vibrate(15);fsOpen()},450)};
+['pointerup','pointerleave','pointercancel'].forEach(ev=>E.vizbtn.addEventListener(ev,()=>clearTimeout(holdT)));
+E.vizbtn.oncontextmenu=e=>e.preventDefault();
+E.vizbtn.onclick=()=>{if(held){held=false;return}setViz(!vizOn)};
+
+// ---- full-screen visualizer ----
+// Circular spectrum around the art (hue sweeps with frequency and slowly over time), an
+// oscilloscope of the waveform and live levels. Same analyser as the bars; drawn only while open.
+let fsRaf=0, fsT=0, fsHue=0, fsGain=1, fsLev=null, fsBins=null, fsTd=null;
+const FS_BANDS=64, NOTES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+function fsFill(){
+  if(E.fs.hidden)return;
+  E.fstitle.textContent=shown.title?shown.title+' · '+shown.artist:'Spotify';
+  if(shown.art&&E.fsart.getAttribute('src')!==shown.art)E.fsart.src=shown.art;
+  E.fsart.hidden=!shown.art;
+}
+function fsOpen(){
+  if(!E.fs.hidden)return;
+  if(!usingLL&&streaming())hookElement();
+  E.fs.hidden=false;fsFill();
+  try{history.pushState({fs:1},'')}catch(e){}   // phone back button closes it
+  fsLoop();
+}
+function fsClose(fromPop){
+  if(E.fs.hidden)return;
+  E.fs.hidden=true;cancelAnimationFrame(fsRaf);fsRaf=0;
+  if(!fromPop&&history.state&&history.state.fs)history.back();
+}
+addEventListener('popstate',()=>fsClose(true));
+E.fsclose.onclick=()=>fsClose();
+function fitCanvas(cv,dpr){
+  const w=Math.round(cv.clientWidth*dpr), h=Math.round(cv.clientHeight*dpr);
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  return [w,h];
+}
+const db=v=>v>1e-5?(20*Math.log10(v)).toFixed(1)+' dB':'−∞';
+function fsLoop(){
+  fsRaf=0;
+  if(E.fs.hidden||document.hidden)return;
+  const dpr=Math.min(2,devicePixelRatio||1), an=vizAnalyser(), now=performance.now();
+  if(!fsLev)fsLev=new Float32Array(FS_BANDS);
+  let peakBin=0;
+  if(an){
+    if(!fsBins||fsBins.length!==an.frequencyBinCount)fsBins=new Uint8Array(an.frequencyBinCount);
+    an.getByteFrequencyData(fsBins);
+    const hz=an.context.sampleRate/an.fftSize;
+    for(let i=0;i<FS_BANDS;i++){            // log-spaced bands, 30 Hz – 16 kHz
+      const lo=Math.floor(30*Math.pow(533,i/FS_BANDS)/hz), hi=Math.max(lo+1,Math.floor(30*Math.pow(533,(i+1)/FS_BANDS)/hz));
+      let m=0;for(let k=lo;k<hi;k++)if(fsBins[k]>m)m=fsBins[k];
+      fsLev[i]=Math.max(m/255,fsLev[i]*.92);
+    }
+    for(let k=2;k<fsBins.length;k++)if(fsBins[k]>fsBins[peakBin])peakBin=k;
+  }else for(let i=0;i<FS_BANDS;i++)fsLev[i]*=.9;
+  let bass=0;for(let i=0;i<6;i++)bass+=fsLev[i];bass/=6;
+
+  // spectrum ring, mirrored left/right, bass at the top
+  const [w,h]=fitCanvas(E.fsspec,dpr), g=E.fsspec.getContext('2d');
+  g.clearRect(0,0,w,h);
+  const cx=w/2, cy=h/2, m=Math.min(w,h), r0=m*.25, L=m*.23;
+  fsHue=(fsHue+.25)%360;
+  g.lineCap='round';g.lineWidth=Math.max(2*dpr,Math.PI*r0/FS_BANDS*.55);
+  for(let i=0;i<FS_BANDS;i++){
+    const v=Math.pow(fsLev[i],1.4), len=3*dpr+v*L, hue=(fsHue+i*300/FS_BANDS)%360;
+    g.strokeStyle=`hsl(${hue} 90% ${50+v*25}%)`;
+    for(const side of [-1,1]){
+      const ang=-Math.PI/2+side*(i+.5)/FS_BANDS*Math.PI, c=Math.cos(ang), sn=Math.sin(ang), r1=r0+8*dpr;
+      g.beginPath();g.moveTo(cx+c*r1,cy+sn*r1);g.lineTo(cx+c*(r1+len),cy+sn*(r1+len));g.stroke();
+    }
+  }
+  g.lineWidth=2*dpr;g.strokeStyle=`hsla(${fsHue} 90% 60% / ${.25+bass*.6})`;
+  g.beginPath();g.arc(cx,cy,r0+3*dpr,0,2*Math.PI);g.stroke();
+  const size=2*r0/dpr+'px';
+  if(E.fsart.style.width!==size){E.fsart.style.width=E.fsart.style.height=size}
+  E.fsart.style.transform=`translate(-50%,-50%) scale(${1+bass*.06})`;
+
+  // oscilloscope + levels
+  const [ww,wh]=fitCanvas(E.fswave,dpr), x=E.fswave.getContext('2d');
+  x.clearRect(0,0,ww,wh);
+  x.strokeStyle='rgba(255,255,255,.12)';x.lineWidth=dpr;x.beginPath();
+  for(const f of [.25,.5,.75]){x.moveTo(0,wh*f);x.lineTo(ww,wh*f)}
+  x.stroke();
+  if(an){
+    if(!fsTd||fsTd.length!==an.fftSize)fsTd=new Float32Array(an.fftSize);
+    an.getFloatTimeDomainData(fsTd);
+    const n=fsTd.length>>1;let st=0;
+    for(let k=1;k<n;k++)if(fsTd[k-1]<0&&fsTd[k]>=0){st=k;break}  // start on a rising zero crossing: steadier picture
+    let wp=0;for(let k=0;k<n;k++){const v=Math.abs(fsTd[st+k]);if(v>wp)wp=v}
+    fsGain+=(Math.min(10,.75/Math.max(wp,.02))-fsGain)*.05;      // slow auto-gain so quiet and loud songs both fill the scope
+    const grad=x.createLinearGradient(0,0,ww,0);
+    for(let k=0;k<=4;k++)grad.addColorStop(k/4,`hsl(${(fsHue+k*75)%360} 90% 60%)`);
+    x.strokeStyle=grad;x.lineWidth=2*dpr;x.lineJoin='round';x.beginPath();
+    for(let k=0;k<n;k++){const y=wh/2-Math.max(-1,Math.min(1,fsTd[st+k]*fsGain))*wh*.48;k?x.lineTo(k*ww/(n-1),y):x.moveTo(0,y)}
+    x.stroke();
+    if(now-fsT>150){                         // numbers update ~7×/s so they stay readable
+      fsT=now;let pk=0,sq=0;
+      for(let k=0;k<fsTd.length;k++){const v=Math.abs(fsTd[k]);if(v>pk)pk=v;sq+=v*v}
+      E.fspk.textContent=db(pk);E.fsrms.textContent=db(Math.sqrt(sq/fsTd.length));
+      const f=peakBin&&fsBins[peakBin]>40?peakBin*an.context.sampleRate/an.fftSize:0;
+      E.fshz.textContent=f?(f<1000?Math.round(f)+' Hz':(f/1000).toFixed(1)+' kHz'):'—';
+      const midi=f?Math.round(69+12*Math.log2(f/440)):0;
+      E.fsnote.textContent=f?NOTES[(midi%12+12)%12]+(Math.floor(midi/12)-1):'—';
+    }
+  }else if(now-fsT>150){fsT=now;E.fspk.textContent=E.fsrms.textContent=E.fshz.textContent=E.fsnote.textContent='—'}
+  fsRaf=requestAnimationFrame(fsLoop);
+}
+document.addEventListener('visibilitychange',()=>{if(!E.fs.hidden&&!fsRaf)fsLoop()});
 document.addEventListener('visibilitychange',vizKick);
 setViz(vizOn);
 
@@ -238,6 +365,7 @@ function show(n){
   document.title=(n.title?n.title+' · '+n.artist:'Spotify Audio');
   if(n.art&&E.art.getAttribute('src')!==n.art){E.art.classList.remove('on');E.art.src=n.art}
   requestAnimationFrame(()=>{marquee(E.titlebox);marquee(E.artistbox)});
+  fsFill();
   if(ms)ms.metadata=new MediaMetadata({title:n.title,artist:n.artist,album:n.album,artwork:n.art?[{src:n.art,sizes:'640x640',type:'image/jpeg'}]:[]});
 }
 function update(n){
@@ -307,7 +435,8 @@ function keys(e){
   if(e.code==='Space'){e.preventDefault();playPause()}
   else if(e.code==='ArrowRight')e.shiftKey?act('next'):seekTo(heardPos()+10);
   else if(e.code==='ArrowLeft')e.shiftKey?act('previous'):seekTo(heardPos()-10);
-  else if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)setViz(!vizOn);
+  else if(e.code==='Escape')fsClose();
+  else if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)e.shiftKey?(E.fs.hidden?fsOpen():fsClose()):setViz(!vizOn);
   else if(e.code==='KeyL'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)lyrics();
 }
 document.addEventListener('keydown',keys);
