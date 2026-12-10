@@ -313,7 +313,7 @@ const FS_DRAW={
     g.beginPath();g.arc(cx,cy,r0+3*dpr,0,2*Math.PI);g.stroke();
     drawArt(g,cx,cy,2*r0*(1+bass*.06),true);
   },
-  // A record spinning at 33⅓ rpm with the art as its label; grooves light up with the music,
+  // A picture-disc record spinning at 33⅓ rpm, the art printed across it; grooves light up with the music,
   // and the tonearm lifts off when paused.
   vinyl({g,dpr,dt,bass,cx,cy,m}){
     const R=m*.42, playing=streaming()&&latest&&latest.status==='Playing';
@@ -323,8 +323,12 @@ const FS_DRAW={
     halo.addColorStop(0,`hsla(${fsHue} 90% 55% / ${.15+bass*.55})`);halo.addColorStop(1,'hsla(0 0% 0% / 0)');
     g.fillStyle=halo;g.beginPath();g.arc(cx,cy,R*1.18,0,2*Math.PI);g.fill();
     g.fillStyle='#0c0c0c';g.beginPath();g.arc(cx,cy,R,0,2*Math.PI);g.fill();
+    g.save();g.globalAlpha=.7;drawArt(g,cx,cy,2*R,true,fsAng);g.restore();   // picture disc: the art covers the whole record
+    g.strokeStyle='rgba(0,0,0,.22)';g.lineWidth=1.2*dpr;g.beginPath();        // grooves over the art
+    for(let r=R*.2;r<R*.97;r+=3*dpr){g.moveTo(cx+r,cy);g.arc(cx,cy,r,0,2*Math.PI)}
+    g.stroke();
     g.strokeStyle='rgba(255,255,255,.05)';g.lineWidth=dpr;g.beginPath();
-    for(let r=R*.42;r<R*.97;r+=3*dpr){g.moveTo(cx+r,cy);g.arc(cx,cy,r,0,2*Math.PI)}
+    for(let r=R*.2+1.5*dpr;r<R*.97;r+=6*dpr){g.moveTo(cx+r,cy);g.arc(cx,cy,r,0,2*Math.PI)}
     g.stroke();
     g.lineWidth=2*dpr;                                    // grooves glowing with 8 bands of the spectrum
     for(let j=0;j<8;j++){
@@ -334,10 +338,12 @@ const FS_DRAW={
     }
     if(g.createConicGradient){                            // light reflections stay put while the disc turns
       const sh=g.createConicGradient(-.6,cx,cy);
-      for(const [o,a] of [[0,0],[.1,.09],[.2,0],[.5,0],[.6,.09],[.7,0],[1,0]])sh.addColorStop(o,`rgba(255,255,255,${a})`);
+      for(const [o,a] of [[0,0],[.1,.12],[.2,0],[.5,0],[.6,.12],[.7,0],[1,0]])sh.addColorStop(o,`rgba(255,255,255,${a})`);
       g.fillStyle=sh;g.beginPath();g.arc(cx,cy,R,0,2*Math.PI);g.fill();
     }
-    drawArt(g,cx,cy,R*.72,true,fsAng);
+    g.strokeStyle='rgba(0,0,0,.55)';g.lineWidth=R*.04;   // dark run-out rim and centre ring
+    g.beginPath();g.arc(cx,cy,R*.98,0,2*Math.PI);g.stroke();
+    g.fillStyle='rgba(12,12,12,.85)';g.beginPath();g.arc(cx,cy,R*.12,0,2*Math.PI);g.fill();
     g.fillStyle='#000';g.beginPath();g.arc(cx,cy,3.5*dpr,0,2*Math.PI);g.fill();
     g.strokeStyle='#bbb';g.lineWidth=1.5*dpr;g.stroke();
     const px=cx+R*.95, py=cy-R*.95, L=R, ex=px-L*Math.sin(fsArm), ey=py+L*Math.cos(fsArm);
