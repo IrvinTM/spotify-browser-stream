@@ -42,6 +42,7 @@ Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: 
   - Android Chrome and Safari: a floating window with art, title and progress; its play/next/previous buttons control Spotify.
   - Firefox has no picture-in-picture API for pages, so the button is disabled there.
 - **Low latency (~0.3 s from Spotify to your speaker)**: `lowlat.js` fetches the Ogg stream itself, decodes it with WebCodecs (FLAC stays bit-exact) and plays it through Web Audio with a small self-adjusting buffer, dropping any backlog (e.g. Icecast's connect burst). Browsers without WebCodecs FLAC/Opus, or the LOW LATENCY chip switched off, fall back to a plain `<audio>` element (1–3 s, browser-dependent).
+- **No cover art** (AI DJ talking, local files): an animated AI orb takes its place on the page, in the full-screen visualizer, in picture-in-picture and on the lock screen; its core pulses with the audio.
 - Title, art and progress are delayed by the measured latency so they change when you hear the change.
 
 Not possible over MPRIS: shuffle/repeat (Spotify ignores them), liking songs, and the queue.

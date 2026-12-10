@@ -35,6 +35,8 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #art.on{opacity:1}
 #artwrap .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
 #artwrap .ph svg{width:30%;fill:currentColor}
+#orb{position:absolute;inset:0;z-index:1;width:100%;height:100%;display:none}
+#artwrap.noart #orb{display:block}
 #viz{position:absolute;left:0;right:0;bottom:0;width:100%;height:32%;z-index:2;pointer-events:none;opacity:0;transition:opacity .4s}
 #viz.on{opacity:1}
 #fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
@@ -96,7 +98,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
     <div class="src"><span>Playing from</span><b id="album">Spotify</b></div>
     <button class="chip" id="qbtn" title="Audio quality">LOSSLESS</button>
   </header>
-  <div id="artwrap"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div><img id="art" alt=""><canvas id="viz"></canvas></div>
+  <div id="artwrap"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div><img id="art" alt=""><canvas id="orb"></canvas><canvas id="viz"></canvas></div>
   <div class="meta">
     <div class="txt">
       <div class="marquee" id="titlebox"><span id="title">Spotify</span></div>
@@ -139,7 +141,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','artwrap','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','artwrap','orb','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -289,7 +291,8 @@ const bandHue=i=>(fsHue+i*300/FS_BANDS)%360;
 function drawArt(g,x,y,size,round,rot){
   g.save();g.translate(x,y);if(rot)g.rotate(rot);
   g.beginPath();round===true?g.arc(0,0,size/2,0,2*Math.PI):g.roundRect(-size/2,-size/2,size,size,round);g.clip();
-  if(artReady())g.drawImage(E.fsart,-size/2,-size/2,size,size);else{g.fillStyle='#282828';g.fill()}
+  if(artReady())g.drawImage(E.fsart,-size/2,-size/2,size,size);
+  else drawOrb(g,0,0,size,performance.now()/1000,orbLevel());
   g.restore();
 }
 const FS_DRAW={
@@ -490,6 +493,61 @@ function tint(img){
     if(pipDoc)pipDoc.documentElement.style.setProperty('--tint',`rgb(${r*f|0},${g*f|0},${b*f|0})`);
   }catch(e){}
 }
+// ---- AI orb ----
+// Shown instead of the cover when Spotify gives none (AI DJ talking, local files): soft colour
+// blobs orbiting a white core that pulses with the audio. Drawn only while it's on screen.
+const ORB_BLOBS=[['255,60,172',.7,0],['43,134,197',-.5,2],['0,245,212',.9,4],['254,228,64',-.8,1],['120,75,160',.4,3]];
+let orbLvl=0, orbBins=null, orbRaf=0, orbPng='';
+function orbLevel(){
+  const an=vizAnalyser();let v;
+  if(an){
+    if(!orbBins||orbBins.length!==an.frequencyBinCount)orbBins=new Uint8Array(an.frequencyBinCount);
+    an.getByteFrequencyData(orbBins);let sum=0;for(let k=2;k<120;k++)sum+=orbBins[k];v=Math.min(1,sum/118/170);
+  }else v=streaming()&&latest&&latest.status==='Playing'?.35+.2*Math.sin(performance.now()/350):.15;  // no analyser: breathe
+  orbLvl+=(v-orbLvl)*.25;return orbLvl;
+}
+function drawOrb(g,x,y,s,t,lvl){
+  g.save();
+  const bg=g.createRadialGradient(x,y,0,x,y,s*.75);bg.addColorStop(0,'#1a0b2e');bg.addColorStop(1,'#05030a');
+  g.fillStyle=bg;g.fillRect(x-s/2,y-s/2,s,s);
+  g.globalCompositeOperation='lighter';
+  const R=s*.3;
+  for(const [c,sp,ph] of ORB_BLOBS){
+    const a=t*sp+ph, bx=x+Math.cos(a)*R*.38, by=y+Math.sin(a*1.3)*R*.38, rad=R*(.85+.12*Math.sin(t*1.7+ph)+lvl*.15);
+    const gr=g.createRadialGradient(bx,by,0,bx,by,rad);gr.addColorStop(0,`rgba(${c},.55)`);gr.addColorStop(1,`rgba(${c},0)`);
+    g.fillStyle=gr;g.beginPath();g.arc(bx,by,rad,0,2*Math.PI);g.fill();
+  }
+  const cr=R*.55*(.75+lvl*.45), core=g.createRadialGradient(x,y,0,x,y,cr);
+  core.addColorStop(0,'rgba(255,255,255,.95)');core.addColorStop(.3,'rgba(255,255,255,.4)');core.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=core;g.beginPath();g.arc(x,y,cr,0,2*Math.PI);g.fill();
+  g.globalCompositeOperation='source-over';
+  g.strokeStyle='rgba(255,255,255,.18)';g.lineWidth=Math.max(1,s*.004);
+  g.beginPath();g.arc(x,y,s*.36*(1+lvl*.08),0,2*Math.PI);g.stroke();
+  g.restore();
+}
+function orbFrame(){
+  orbRaf=0;
+  if(!E.artwrap.classList.contains('noart')||document.hidden)return;
+  const cv=E.orb, win=cv.ownerDocument.defaultView||window, dpr=Math.min(2,win.devicePixelRatio||1);
+  const w=Math.round(cv.clientWidth*dpr), h=Math.round(cv.clientHeight*dpr);
+  if(w&&h){
+    if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+    drawOrb(cv.getContext('2d'),w/2,h/2,Math.max(w,h),performance.now()/1000,orbLevel());
+  }
+  orbRaf=win.requestAnimationFrame(orbFrame);
+}
+document.addEventListener('visibilitychange',()=>{if(!orbRaf)orbFrame()});
+// A still of the orb for the phone lock screen / notification, which need an image URL.
+function orbImage(){
+  if(!orbPng){const c=document.createElement('canvas');c.width=c.height=512;drawOrb(c.getContext('2d'),256,256,512,1.2,.5);orbPng=c.toDataURL('image/png')}
+  return orbPng;
+}
+function setNoArt(on){
+  E.artwrap.classList.toggle('noart',on);
+  if(on){E.art.classList.remove('on');E.art.removeAttribute('src');artImg=null;
+    document.documentElement.style.setProperty('--tint','#3a1658');if(pipDoc)pipDoc.documentElement.style.setProperty('--tint','#3a1658');
+    if(!orbRaf)orbFrame()}
+}
 E.art.onload=()=>{E.art.classList.add('on');artImg=E.art;tint(E.art)};
 function show(n){
   shown=n;
@@ -498,9 +556,10 @@ function show(n){
   E.title.textContent=n.title||'—';E.artist.textContent=n.artist||'';E.album.textContent=n.album||'Spotify';
   document.title=(n.title?n.title+' · '+n.artist:'Spotify Audio');
   if(n.art&&E.art.getAttribute('src')!==n.art){E.art.classList.remove('on');E.art.src=n.art}
+  setNoArt(!n.art);
   requestAnimationFrame(()=>{marquee(E.titlebox);marquee(E.artistbox)});
   fsFill();
-  if(ms)ms.metadata=new MediaMetadata({title:n.title,artist:n.artist,album:n.album,artwork:n.art?[{src:n.art,sizes:'640x640',type:'image/jpeg'}]:[]});
+  if(ms)ms.metadata=new MediaMetadata({title:n.title,artist:n.artist,album:n.album,artwork:n.art?[{src:n.art,sizes:'640x640',type:'image/jpeg'}]:[{src:orbImage(),sizes:'512x512',type:'image/png'}]});
 }
 function update(n){
   latest=n;fetchedAt=performance.now();
@@ -641,7 +700,8 @@ function drawPip(){
   x.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--tint')||'#333';x.fillRect(0,0,W,H);
   const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(18,18,18,0)');g.addColorStop(1,'rgba(18,18,18,.95)');x.fillStyle=g;x.fillRect(0,0,W,H);
   const A=S*.62,ax=(W-A)/2,ay=S*.08;
-  if(artImg&&artImg.complete&&artImg.naturalWidth)x.drawImage(artImg,ax,ay,A,A);else{x.fillStyle='#282828';x.fillRect(ax,ay,A,A)}
+  if(artImg&&artImg.complete&&artImg.naturalWidth)x.drawImage(artImg,ax,ay,A,A);
+  else{x.save();x.beginPath();x.rect(ax,ay,A,A);x.clip();drawOrb(x,ax+A/2,ay+A/2,A,performance.now()/1000,orbLevel());x.restore()}
   x.fillStyle='#fff';x.textAlign='center';x.font='700 '+(S*.06|0)+'px system-ui,sans-serif';
   const clip=(t,max)=>{if(x.measureText(t).width<=max)return t;while(t.length&&x.measureText(t+'…').width>max)t=t.slice(0,-1);return t+'…'};
   x.fillText(clip(shown.title||'Spotify',W*.9),W/2,ay+A+S*.1);
