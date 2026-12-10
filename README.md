@@ -35,6 +35,7 @@ Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: 
 - **Full-screen visualizer** (hold the bars button, or `Shift+V`; back button or `Esc` closes): album art inside a circular, colour-cycling spectrum, an oscilloscope of the waveform, and live peak / RMS level, dominant frequency and musical note. Five art styles (chip at top right, tap the art, or `S`): **Ring** (spectrum around circular art), **Vinyl** (record spinning at 33⅓ rpm with the art as its label, glowing grooves, tonearm that lifts when paused), **Cover** (square art with a pulsing colour glow over a mirrored equalizer), **Waves** (layered colour waves over a blurred-art backdrop), **Pulse** (beat-triggered ripples and dancing dots).
 - Keyboard: `Space` play/pause, `←`/`→` ±10 s, `Shift+←`/`Shift+→` previous/next, `L` lyrics, `V` visualizer, `Shift+V` full-screen visualizer.
 - **Double-tap the album art** (main screen or full-screen visualizer): left third = previous, middle = play/pause, right third = next, with a brief icon to confirm. A single tap in the full-screen visualizer still changes the style.
+- **Mouse wheel over the album art** (main screen or full-screen visualizer) changes the volume, 5% per notch, with a small readout over the art. Elsewhere the page scrolls normally.
 - Phone lock screen and notification: art, title and controls (Media Session).
 - **Picture-in-picture** (button at top left):
   - Chrome/Edge desktop: a floating mini player with working buttons (Document Picture-in-Picture).
