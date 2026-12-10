@@ -29,6 +29,23 @@ Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: 
 
 ## The listening page
 
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/player.webp" width="200" alt="Player with the visualizer bars over the album art"><br><sub>Player, visualizer bars on</sub></td>
+<td align="center"><img src="docs/screenshots/fs-ring.webp" width="200" alt="Full-screen visualizer, Ring style"><br><sub>Full screen: <b>Ring</b></sub></td>
+<td align="center"><img src="docs/screenshots/fs-vinyl.webp" width="200" alt="Full-screen visualizer, Vinyl style"><br><sub>Full screen: <b>Vinyl</b></sub></td>
+<td align="center"><img src="docs/screenshots/fs-cover.webp" width="200" alt="Full-screen visualizer, Cover style"><br><sub>Full screen: <b>Cover</b></sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/fs-waves.webp" width="200" alt="Full-screen visualizer, Waves style"><br><sub>Full screen: <b>Waves</b></sub></td>
+<td align="center"><img src="docs/screenshots/fs-pulse.webp" width="200" alt="Full-screen visualizer, Pulse style"><br><sub>Full screen: <b>Pulse</b></sub></td>
+<td align="center"><img src="docs/screenshots/orb.webp" width="200" alt="AI orb shown when a track has no cover art"><br><sub>AI orb (no cover art, e.g. AI DJ)</sub></td>
+<td align="center"><img src="docs/screenshots/fs-orb.webp" width="200" alt="AI orb in the full-screen visualizer"><br><sub>AI orb in full screen</sub></td>
+</tr>
+</table>
+
+<sub>Screenshots use a made-up demo track and cover; the animations are from live audio.</sub>
+
 - Spotify-style now-playing screen: album art, background tinted from the art's colours, scrolling long titles.
 - Controls: play/pause, previous/next, ±10 s, a draggable seek bar, local volume (desktop), LOSSLESS / OPUS 256 toggle, and a lyrics button (🎤) that opens a Google search for the current song's lyrics in a new tab.
 - **Visualizer** (bars button, bottom bar, or `V`): frequency bars over the bottom of the album art. Drawn entirely in the browser from the audio it is already playing (Web Audio `AnalyserNode`), so it costs the VM nothing; it stops drawing when paused, switched off or the tab is hidden.
