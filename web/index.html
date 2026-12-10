@@ -30,7 +30,12 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #fs[hidden]{display:none}
 #fs .fsmain{position:relative;flex:1;min-height:0}
 #fsspec{position:absolute;inset:0;width:100%;height:100%}
-#fsart{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;object-fit:cover;box-shadow:0 0 40px rgba(0,0,0,.6)}
+#fs>*{position:relative;z-index:1}
+/* the art is drawn on the canvas; this <img> is its source, and the blurred backdrop of the Waves style */
+#fs>#fsart{position:absolute;z-index:0;left:-60px;top:-60px;width:calc(100% + 120px);height:calc(100% + 120px);object-fit:cover;
+  filter:blur(40px) saturate(1.4);opacity:0;transition:opacity .6s;pointer-events:none}
+#fs.st-waves>#fsart{opacity:.45}
+#fs .fsmain{cursor:pointer}
 #fswave{width:100%;height:110px;display:block;border-radius:8px;background:rgba(0,0,0,.35)}
 .fsread{width:100%;max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:10px;color:var(--muted);text-align:center;text-transform:uppercase;letter-spacing:.08em}
 .fsread b{display:block;font-size:16px;color:var(--fg);font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none;white-space:nowrap}
@@ -107,12 +112,13 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
   <div id="st"></div>
 </div>
 <div id="fs" hidden>
+  <img id="fsart" alt="">
   <header>
     <button class="icon" id="fsclose" title="Close (Esc)" aria-label="Close visualizer"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
     <div class="src"><span>Visualizer</span><b id="fstitle">Spotify</b></div>
-    <span style="width:38px"></span>
+    <button class="chip" id="fsstyle" title="Art style (S) · or tap the art">RING</button>
   </header>
-  <div class="fsmain"><canvas id="fsspec"></canvas><img id="fsart" alt=""></div>
+  <div class="fsmain" title="Tap to change style"><canvas id="fsspec"></canvas></div>
   <canvas id="fswave"></canvas>
   <div class="fsread"><span>Peak<b id="fspk">—</b></span><span>RMS<b id="fsrms">—</b></span><span>Dominant<b id="fshz">—</b></span><span>Note<b id="fsnote">—</b></span></div>
 </div>
@@ -121,7 +127,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','fs','fsclose','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -227,7 +233,7 @@ E.vizbtn.onclick=()=>{if(held){held=false;return}setViz(!vizOn)};
 // ---- full-screen visualizer ----
 // Circular spectrum around the art (hue sweeps with frequency and slowly over time), an
 // oscilloscope of the waveform and live levels. Same analyser as the bars; drawn only while open.
-let fsRaf=0, fsT=0, fsHue=0, fsGain=1, fsLev=null, fsBins=null, fsTd=null;
+let fsRaf=0, fsT=0, fsHue=0, fsGain=1, fsLast=0, fsSpin=0, fsAng=0, fsArm=-.2, fsBassAvg=0, fsBeat=0, fsRipples=[], fsLev=null, fsBins=null, fsTd=null;
 const FS_BANDS=64, NOTES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 function fsFill(){
   if(E.fs.hidden)return;
@@ -235,6 +241,15 @@ function fsFill(){
   if(shown.art&&E.fsart.getAttribute('src')!==shown.art)E.fsart.src=shown.art;
   E.fsart.hidden=!shown.art;
 }
+const FS_STYLES=['ring','vinyl','cover','waves','pulse'];
+let fsStyle=FS_STYLES.includes(store.get('fsStyle'))?store.get('fsStyle'):'ring';
+function setFsStyle(st){
+  fsStyle=st;store.set('fsStyle',st);E.fsstyle.textContent=st.toUpperCase();
+  FS_STYLES.forEach(x=>E.fs.classList.toggle('st-'+x,x===st));
+}
+const nextFsStyle=()=>setFsStyle(FS_STYLES[(FS_STYLES.indexOf(fsStyle)+1)%FS_STYLES.length]);
+E.fsstyle.onclick=nextFsStyle;E.fsspec.onclick=nextFsStyle;
+setFsStyle(fsStyle);
 function fsOpen(){
   if(!E.fs.hidden)return;
   if(!usingLL&&streaming())hookElement();
@@ -255,6 +270,128 @@ function fitCanvas(cv,dpr){
   return [w,h];
 }
 const db=v=>v>1e-5?(20*Math.log10(v)).toFixed(1)+' dB':'−∞';
+// ---- full-screen art styles ----
+// Each draws the art and its animation onto the canvas from the band levels (fsLev, 0–1, bass first).
+const artReady=()=>E.fsart.complete&&E.fsart.naturalWidth>0&&!E.fsart.hidden;
+const bandHue=i=>(fsHue+i*300/FS_BANDS)%360;
+function drawArt(g,x,y,size,round,rot){
+  g.save();g.translate(x,y);if(rot)g.rotate(rot);
+  g.beginPath();round===true?g.arc(0,0,size/2,0,2*Math.PI):g.roundRect(-size/2,-size/2,size,size,round);g.clip();
+  if(artReady())g.drawImage(E.fsart,-size/2,-size/2,size,size);else{g.fillStyle='#282828';g.fill()}
+  g.restore();
+}
+const FS_DRAW={
+  // Album art in a circle with the spectrum radiating around it, mirrored, bass at the top.
+  ring({g,dpr,bass,cx,cy,m}){
+    const r0=m*.25, L=m*.23;
+    g.lineWidth=Math.max(2*dpr,Math.PI*r0/FS_BANDS*.55);
+    for(let i=0;i<FS_BANDS;i++){
+      const v=Math.pow(fsLev[i],1.4), len=3*dpr+v*L, r1=r0+8*dpr;
+      g.strokeStyle=`hsl(${bandHue(i)} 90% ${50+v*25}%)`;
+      for(const side of [-1,1]){
+        const a=-Math.PI/2+side*(i+.5)/FS_BANDS*Math.PI, c=Math.cos(a), sn=Math.sin(a);
+        g.beginPath();g.moveTo(cx+c*r1,cy+sn*r1);g.lineTo(cx+c*(r1+len),cy+sn*(r1+len));g.stroke();
+      }
+    }
+    g.lineWidth=2*dpr;g.strokeStyle=`hsla(${fsHue} 90% 60% / ${.25+bass*.6})`;
+    g.beginPath();g.arc(cx,cy,r0+3*dpr,0,2*Math.PI);g.stroke();
+    drawArt(g,cx,cy,2*r0*(1+bass*.06),true);
+  },
+  // A record spinning at 33⅓ rpm with the art as its label; grooves light up with the music,
+  // and the tonearm lifts off when paused.
+  vinyl({g,dpr,dt,bass,cx,cy,m}){
+    const R=m*.42, playing=streaming()&&latest&&latest.status==='Playing';
+    fsSpin+=((playing?2*Math.PI*33.333/60:0)-fsSpin)*Math.min(1,dt*2);fsAng+=fsSpin*dt;
+    fsArm+=((playing?.36:-.2)-fsArm)*Math.min(1,dt*3);
+    const halo=g.createRadialGradient(cx,cy,R*.9,cx,cy,R*1.18);
+    halo.addColorStop(0,`hsla(${fsHue} 90% 55% / ${.15+bass*.55})`);halo.addColorStop(1,'hsla(0 0% 0% / 0)');
+    g.fillStyle=halo;g.beginPath();g.arc(cx,cy,R*1.18,0,2*Math.PI);g.fill();
+    g.fillStyle='#0c0c0c';g.beginPath();g.arc(cx,cy,R,0,2*Math.PI);g.fill();
+    g.strokeStyle='rgba(255,255,255,.05)';g.lineWidth=dpr;g.beginPath();
+    for(let r=R*.42;r<R*.97;r+=3*dpr){g.moveTo(cx+r,cy);g.arc(cx,cy,r,0,2*Math.PI)}
+    g.stroke();
+    g.lineWidth=2*dpr;                                    // grooves glowing with 8 bands of the spectrum
+    for(let j=0;j<8;j++){
+      const v=fsLev[j*8];if(v<.05)continue;
+      g.strokeStyle=`hsla(${bandHue(j*8)} 90% 60% / ${v*.55})`;
+      g.beginPath();g.arc(cx,cy,R*(.48+j*.06),0,2*Math.PI);g.stroke();
+    }
+    if(g.createConicGradient){                            // light reflections stay put while the disc turns
+      const sh=g.createConicGradient(-.6,cx,cy);
+      for(const [o,a] of [[0,0],[.1,.09],[.2,0],[.5,0],[.6,.09],[.7,0],[1,0]])sh.addColorStop(o,`rgba(255,255,255,${a})`);
+      g.fillStyle=sh;g.beginPath();g.arc(cx,cy,R,0,2*Math.PI);g.fill();
+    }
+    drawArt(g,cx,cy,R*.72,true,fsAng);
+    g.fillStyle='#000';g.beginPath();g.arc(cx,cy,3.5*dpr,0,2*Math.PI);g.fill();
+    g.strokeStyle='#bbb';g.lineWidth=1.5*dpr;g.stroke();
+    const px=cx+R*.95, py=cy-R*.95, L=R, ex=px-L*Math.sin(fsArm), ey=py+L*Math.cos(fsArm);
+    g.strokeStyle='#cfcfcf';g.lineWidth=4*dpr;g.beginPath();g.moveTo(px,py);g.lineTo(ex,ey);g.stroke();
+    g.strokeStyle='#888';g.lineWidth=9*dpr;g.beginPath();g.moveTo(ex,ey);g.lineTo(ex-12*dpr*Math.sin(fsArm),ey+12*dpr*Math.cos(fsArm));g.stroke();
+    g.fillStyle='#9a9a9a';g.beginPath();g.arc(px,py,10*dpr,0,2*Math.PI);g.fill();
+    g.fillStyle='#555';g.beginPath();g.arc(px,py,4*dpr,0,2*Math.PI);g.fill();
+  },
+  // Square cover with a glow that pulses in colour, over a mirrored equalizer.
+  cover({g,w,h,dpr,bass,cx}){
+    const s=Math.min(w*.78,h*.6), ay=h*.06+s/2, sz=s*(1+bass*.03);
+    g.save();g.shadowColor=`hsl(${fsHue} 90% 55%)`;g.shadowBlur=(15+bass*60)*dpr;g.fillStyle='#000';
+    g.beginPath();g.roundRect(cx-sz/2,ay-sz/2,sz,sz,10*dpr);g.fill();g.restore();
+    drawArt(g,cx,ay,sz,10*dpr);
+    const top=ay+s/2+18*dpr, hb=h-top-6*dpr;if(hb<20*dpr)return;
+    const N=48, gap=3*dpr, bw=(s-gap*(N-1))/N, mid=top+hb/2;
+    for(let i=0;i<N;i++){
+      const v=Math.pow(fsLev[Math.floor(i*FS_BANDS/N)],1.3), bh=Math.max(2*dpr,v*hb);
+      g.fillStyle=`hsl(${bandHue(i*FS_BANDS/N)} 90% ${50+v*20}%)`;
+      g.beginPath();g.roundRect(cx-s/2+i*(bw+gap),mid-bh/2,bw,bh,bw/2);g.fill();
+    }
+  },
+  // Blurred art fills the screen; layered colour waves flow through the middle around a small cover.
+  waves({g,w,h,dpr,now,bass,cx,cy,m}){
+    const N=32, t=now/1000;g.globalCompositeOperation='lighter';
+    for(let L=0;L<3;L++){
+      const amp=Math.min(h*.42,m*.6)*(1-L*.22), pts=[];
+      for(let i=0;i<=N;i++){
+        const d=Math.abs(i-N/2)/(N/2), b=Math.floor(Math.max(0,(d-.15)/.85)*FS_BANDS*.8);  // bass just outside the cover, treble at the edges
+        pts.push([i*w/N,amp*Math.pow(fsLev[b],1.1)*(1-d*.35)*(.8+.2*Math.sin(t*(2+L)+i*.6+L*2))+2*dpr]);
+      }
+      const gr=g.createLinearGradient(0,0,w,0);
+      for(let k=0;k<=4;k++)gr.addColorStop(k/4,`hsla(${(fsHue+L*60+k*70)%360} 90% 60% / .35)`);
+      g.fillStyle=gr;g.beginPath();g.moveTo(0,cy);
+      for(const sign of [-1,1]){                         // upper edge left→right, then the mirror back
+        const seq=sign<0?pts:[...pts].reverse();
+        for(let i=1;i<seq.length;i++){
+          const [x0,y0]=seq[i-1],[x1,y1]=seq[i];
+          g.quadraticCurveTo(x0,cy+sign*y0,(x0+x1)/2,cy+sign*(y0+y1)/2);
+        }
+        g.lineTo(seq[seq.length-1][0],cy);
+      }
+      g.fill();
+    }
+    g.globalCompositeOperation='source-over';
+    const s=m*.3*(1+bass*.05);
+    g.save();g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=30*dpr;g.fillStyle='#000';
+    g.beginPath();g.roundRect(cx-s/2,cy-s/2,s,s,8*dpr);g.fill();g.restore();
+    drawArt(g,cx,cy,s,8*dpr);
+  },
+  // Circular art that throws out coloured ripples on each beat, ringed by dancing dots.
+  pulse({g,dpr,dt,now,bass,cx,cy,m}){
+    fsBassAvg+=(bass-fsBassAvg)*.05;
+    const r0=m*.22*(1+bass*.12);
+    if(bass>.3&&bass>fsBassAvg*1.2&&now-fsBeat>220){fsBeat=now;fsRipples.push({r:r0,a:.9,h:fsHue})}
+    g.lineWidth=3*dpr;
+    fsRipples=fsRipples.filter(p=>(p.r+=dt*m*.4,p.a-=dt*.8)>0);
+    for(const p of fsRipples){g.strokeStyle=`hsla(${p.h} 90% 60% / ${p.a})`;g.beginPath();g.arc(cx,cy,p.r,0,2*Math.PI);g.stroke()}
+    const glow=g.createRadialGradient(cx,cy,r0*.8,cx,cy,r0*1.8);
+    glow.addColorStop(0,`hsla(${fsHue} 90% 55% / ${.2+bass*.5})`);glow.addColorStop(1,'hsla(0 0% 0% / 0)');
+    g.fillStyle=glow;g.beginPath();g.arc(cx,cy,r0*1.8,0,2*Math.PI);g.fill();
+    const rot=now/4000;
+    for(let i=0;i<FS_BANDS;i++)for(const side of [-1,1]){
+      const v=fsLev[i], a=rot-Math.PI/2+side*(i+.5)/FS_BANDS*Math.PI, rr=r0+14*dpr+v*m*.16;
+      g.fillStyle=`hsl(${bandHue(i)} 90% ${55+v*20}%)`;
+      g.beginPath();g.arc(cx+Math.cos(a)*rr,cy+Math.sin(a)*rr,(1.5+v*3)*dpr,0,2*Math.PI);g.fill();
+    }
+    drawArt(g,cx,cy,2*r0,true);
+  },
+};
 function fsLoop(){
   fsRaf=0;
   if(E.fs.hidden||document.hidden)return;
@@ -274,25 +411,10 @@ function fsLoop(){
   }else for(let i=0;i<FS_BANDS;i++)fsLev[i]*=.9;
   let bass=0;for(let i=0;i<6;i++)bass+=fsLev[i];bass/=6;
 
-  // spectrum ring, mirrored left/right, bass at the top
-  const [w,h]=fitCanvas(E.fsspec,dpr), g=E.fsspec.getContext('2d');
-  g.clearRect(0,0,w,h);
-  const cx=w/2, cy=h/2, m=Math.min(w,h), r0=m*.25, L=m*.23;
-  fsHue=(fsHue+.25)%360;
-  g.lineCap='round';g.lineWidth=Math.max(2*dpr,Math.PI*r0/FS_BANDS*.55);
-  for(let i=0;i<FS_BANDS;i++){
-    const v=Math.pow(fsLev[i],1.4), len=3*dpr+v*L, hue=(fsHue+i*300/FS_BANDS)%360;
-    g.strokeStyle=`hsl(${hue} 90% ${50+v*25}%)`;
-    for(const side of [-1,1]){
-      const ang=-Math.PI/2+side*(i+.5)/FS_BANDS*Math.PI, c=Math.cos(ang), sn=Math.sin(ang), r1=r0+8*dpr;
-      g.beginPath();g.moveTo(cx+c*r1,cy+sn*r1);g.lineTo(cx+c*(r1+len),cy+sn*(r1+len));g.stroke();
-    }
-  }
-  g.lineWidth=2*dpr;g.strokeStyle=`hsla(${fsHue} 90% 60% / ${.25+bass*.6})`;
-  g.beginPath();g.arc(cx,cy,r0+3*dpr,0,2*Math.PI);g.stroke();
-  const size=2*r0/dpr+'px';
-  if(E.fsart.style.width!==size){E.fsart.style.width=E.fsart.style.height=size}
-  E.fsart.style.transform=`translate(-50%,-50%) scale(${1+bass*.06})`;
+  const [w,h]=fitCanvas(E.fsspec,dpr), g=E.fsspec.getContext('2d'), dt=Math.min(.1,fsLast?(now-fsLast)/1000:0);
+  fsLast=now;fsHue=(fsHue+.25)%360;
+  g.clearRect(0,0,w,h);g.lineCap='round';
+  FS_DRAW[fsStyle]({g,w,h,dpr,dt,now,bass,cx:w/2,cy:h/2,m:Math.min(w,h)});
 
   // oscilloscope + levels
   const [ww,wh]=fitCanvas(E.fswave,dpr), x=E.fswave.getContext('2d');
@@ -436,6 +558,7 @@ function keys(e){
   else if(e.code==='ArrowRight')e.shiftKey?act('next'):seekTo(heardPos()+10);
   else if(e.code==='ArrowLeft')e.shiftKey?act('previous'):seekTo(heardPos()-10);
   else if(e.code==='Escape')fsClose();
+  else if(e.code==='KeyS'&&!E.fs.hidden&&!e.ctrlKey&&!e.metaKey&&!e.altKey)nextFsStyle();
   else if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)e.shiftKey?(E.fs.hidden?fsOpen():fsClose()):setViz(!vizOn);
   else if(e.code==='KeyL'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)lyrics();
 }
