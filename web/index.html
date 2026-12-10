@@ -23,6 +23,9 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #art.on{opacity:1}
 #artwrap .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
 #artwrap .ph svg{width:30%;fill:currentColor}
+#viz{position:absolute;left:0;right:0;bottom:0;width:100%;height:32%;z-index:2;pointer-events:none;opacity:0;transition:opacity .4s}
+#viz.on{opacity:1}
+#vizbtn{padding:4px;color:var(--muted)}#vizbtn svg{width:20px;height:20px}#vizbtn[aria-pressed=true]{color:var(--accent)}
 .meta{display:flex;align-items:center;gap:12px;min-width:0}
 .meta .txt{flex:1;min-width:0}
 #lyrics{color:var(--muted);flex:none}#lyrics:hover{color:var(--fg)}
@@ -66,7 +69,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
     <div class="src"><span>Playing from</span><b id="album">Spotify</b></div>
     <button class="chip" id="qbtn" title="Audio quality">LOSSLESS</button>
   </header>
-  <div id="artwrap"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div><img id="art" alt=""></div>
+  <div id="artwrap"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div><img id="art" alt=""><canvas id="viz"></canvas></div>
   <div class="meta">
     <div class="txt">
       <div class="marquee" id="titlebox"><span id="title">Spotify</span></div>
@@ -87,6 +90,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
   </div>
   <div class="bottom">
     <div class="device"><svg viewBox="0 0 24 24"><path d="M4 6h16v10H4zM2 18h20v2H2z"/></svg><span id="device">Listening on your VM</span></div>
+    <button class="icon" id="vizbtn" title="Visualizer (V)" aria-label="Visualizer" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14h3v7H3zm5-6h3v13H8zm5 3h3v10h-3zm5-8h3v18h-3z"/></svg></button>
     <button class="chip" id="fastbtn" title="Low latency (~0.3 s). Turn off to use the browser's standard player." hidden>LOW LATENCY</button>
     <span id="volwrap"><input type="range" id="vol" min="0" max="1" step="0.01" value="1" aria-label="Volume"></span>
   </div>
@@ -97,7 +101,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -132,6 +136,7 @@ function connect(){
     return ll.start(url).catch(e=>setStatus('Tap play again ('+e.name+')'));
   }
   if(ll)ll.stop();
+  if(vizOn)hookElement();
   a.src=url+'?t='+Date.now();return a.play().catch(e=>setStatus('Tap play again ('+e.name+')'));
 }
 a.addEventListener('error',()=>{if(wantStream&&!usingLL){setStatus('Reconnecting…');setTimeout(connect,2000)}});
@@ -139,6 +144,63 @@ a.addEventListener('waiting',()=>setStatus('Buffering…'));
 a.addEventListener('playing',()=>setStatus(''));
 a.volume=+(store.get('vol')||1);E.vol.value=a.volume;
 E.vol.oninput=()=>{a.volume=+E.vol.value;if(ll)ll.setVolume(+E.vol.value);store.set('vol',E.vol.value)};
+// ---- visualizer ----
+// Runs only in the browser: an AnalyserNode taps the audio we already decode; nothing extra on the VM.
+// It draws only while switched on, playing and visible; render() restarts it when audio starts.
+let vizOn=store.get('viz')==='1', llAn=null, elAn=null, vctx=null, vizRaf=0, vizBins=null, vizLevels=null;
+const VIZ_BARS=40;
+function analyser(c){const n=c.createAnalyser();n.fftSize=2048;n.smoothingTimeConstant=.75;n.minDecibels=-85;n.maxDecibels=-20;return n}
+// The <audio> engine has to be routed through Web Audio to be measured. Only done once the
+// visualizer is wanted, and from a click (an AudioContext created otherwise starts suspended, muting it).
+function hookElement(){
+  if(!elAn){try{vctx=new AudioContext();elAn=analyser(vctx);vctx.createMediaElementSource(a).connect(elAn);elAn.connect(vctx.destination)}catch(e){return}}
+  if(vctx.state!=='running')vctx.resume();
+}
+function vizAnalyser(){
+  if(!streaming())return null;
+  if(usingLL){if(!ll.ctx)return null;if(!llAn){llAn=analyser(ll.ctx);ll.gain.connect(llAn)}return llAn}
+  return elAn;
+}
+function vizDraw(){
+  vizRaf=0;
+  const cv=E.viz, w=cv.clientWidth, h=cv.clientHeight, dpr=Math.min(2,(cv.ownerDocument.defaultView||window).devicePixelRatio||1);
+  if(!w||!h)return;
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+  const an=vizOn&&vizAnalyser();
+  if(!vizLevels)vizLevels=new Float32Array(VIZ_BARS);
+  let any=false;
+  if(an){
+    if(!vizBins||vizBins.length!==an.frequencyBinCount)vizBins=new Uint8Array(an.frequencyBinCount);
+    an.getByteFrequencyData(vizBins);
+    const hz=an.context.sampleRate/an.fftSize;
+    for(let i=0;i<VIZ_BARS;i++){            // log-spaced bands, 40 Hz – 16 kHz
+      const lo=Math.floor(40*Math.pow(400,i/VIZ_BARS)/hz), hi=Math.max(lo+1,Math.floor(40*Math.pow(400,(i+1)/VIZ_BARS)/hz));
+      let m=0;for(let k=lo;k<hi;k++)if(vizBins[k]>m)m=vizBins[k];
+      vizLevels[i]=Math.max(m/255,vizLevels[i]*.9);
+    }
+  }else for(let i=0;i<VIZ_BARS;i++)vizLevels[i]*=.85;  // paused or off: let the bars fall
+  const g=cv.getContext('2d');g.clearRect(0,0,cv.width,cv.height);
+  const sh=g.createLinearGradient(0,0,0,cv.height);sh.addColorStop(0,'rgba(0,0,0,0)');sh.addColorStop(1,'rgba(0,0,0,.55)');
+  g.fillStyle=sh;g.fillRect(0,0,cv.width,cv.height);
+  const gap=2*dpr, bw=(cv.width-gap*(VIZ_BARS+1))/VIZ_BARS, pad=6*dpr;
+  g.fillStyle='rgba(255,255,255,.75)';
+  for(let i=0;i<VIZ_BARS;i++){
+    const v=vizLevels[i];if(v>.01)any=true;
+    const bh=Math.max(2*dpr,Math.pow(v,1.5)*(cv.height-pad*2));
+    g.beginPath();g.roundRect(gap+i*(bw+gap),cv.height-pad-bh,bw,bh,[Math.min(bw/2,3*dpr),Math.min(bw/2,3*dpr),0,0]);g.fill();
+  }
+  if((an||any)&&!document.hidden)vizRaf=(cv.ownerDocument.defaultView||window).requestAnimationFrame(vizDraw);
+}
+function vizKick(){if(!vizRaf&&!document.hidden)vizDraw()}
+function setViz(on){
+  vizOn=on;store.set('viz',on?'1':'0');E.vizbtn.setAttribute('aria-pressed',on);E.viz.classList.toggle('on',on);
+  if(on&&!usingLL&&streaming())hookElement();
+  vizKick();
+}
+E.vizbtn.onclick=()=>setViz(!vizOn);
+document.addEventListener('visibilitychange',vizKick);
+setViz(vizOn);
+
 // How far what you hear is behind Spotify. Low-latency: measured buffer + ~0.11 s server side.
 // <audio>: Chrome's `buffered` is meaningless for these streams (it reports Ogg timestamps), so
 // trust it only when sane and otherwise assume a typical 2 s.
@@ -205,6 +267,7 @@ function heardPos(){
 }
 let dragPos=null;
 function render(){
+  if(vizOn)vizKick();
   const len=shown.length||0, p=dragPos!=null?dragPos:heardPos(), pct=len?100*p/len:0;
   E.pos.textContent=fmt(p);E.len.textContent=fmt(len);
   E.fill.style.width=pct+'%';E.knob.style.left=pct+'%';
@@ -244,6 +307,7 @@ function keys(e){
   if(e.code==='Space'){e.preventDefault();playPause()}
   else if(e.code==='ArrowRight')e.shiftKey?act('next'):seekTo(heardPos()+10);
   else if(e.code==='ArrowLeft')e.shiftKey?act('previous'):seekTo(heardPos()-10);
+  else if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)setViz(!vizOn);
   else if(e.code==='KeyL'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)lyrics();
 }
 document.addEventListener('keydown',keys);
