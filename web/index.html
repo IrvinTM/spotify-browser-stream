@@ -18,6 +18,11 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 .icon{border:0;background:none;color:var(--fg);padding:8px;border-radius:999px;cursor:pointer;display:grid;place-items:center;transition:transform .1s,color .2s}
 .icon:active{transform:scale(.92)}.icon:hover{color:#fff}.icon svg{width:22px;height:22px;fill:currentColor}
 .icon:disabled{opacity:.35;cursor:default}
+#artwrap,#fs .fsmain{touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.tapfx{position:absolute;top:50%;z-index:3;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;background:rgba(0,0,0,.45);
+  display:grid;place-items:center;pointer-events:none;animation:tapfx .6s ease-out forwards}
+.tapfx svg{width:36px;height:36px;fill:#fff}
+@keyframes tapfx{0%{opacity:0;transform:scale(.6)}20%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.15)}}
 #artwrap{position:relative;width:100%;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#282828;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 #art{position:relative;z-index:1;width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .5s}
 #art.on{opacity:1}
@@ -118,7 +123,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
     <div class="src"><span>Visualizer</span><b id="fstitle">Spotify</b></div>
     <button class="chip" id="fsstyle" title="Art style (S) · or tap the art">RING</button>
   </header>
-  <div class="fsmain" title="Tap to change style"><canvas id="fsspec"></canvas></div>
+  <div class="fsmain" title="Tap to change style · double-tap left/middle/right: previous/play-pause/next"><canvas id="fsspec"></canvas></div>
   <canvas id="fswave"></canvas>
   <div class="fsread"><span>Peak<b id="fspk">—</b></span><span>RMS<b id="fsrms">—</b></span><span>Dominant<b id="fshz">—</b></span><span>Note<b id="fsnote">—</b></span></div>
 </div>
@@ -127,7 +132,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','artwrap','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -248,7 +253,7 @@ function setFsStyle(st){
   FS_STYLES.forEach(x=>E.fs.classList.toggle('st-'+x,x===st));
 }
 const nextFsStyle=()=>setFsStyle(FS_STYLES[(FS_STYLES.indexOf(fsStyle)+1)%FS_STYLES.length]);
-E.fsstyle.onclick=nextFsStyle;E.fsspec.onclick=nextFsStyle;
+E.fsstyle.onclick=nextFsStyle;
 setFsStyle(fsStyle);
 function fsOpen(){
   if(!E.fs.hidden)return;
@@ -551,6 +556,27 @@ function lyrics(){
   window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank','noopener');
 }
 E.lyrics.onclick=lyrics;
+// Double-tap the art: left third = previous, middle = play/pause, right third = next (like video apps).
+// A single tap keeps its own meaning (changing the full-screen style), delayed just long enough to tell them apart.
+const TAP_ICONS={prev:'M6 6h2v12H6zm3.5 6 8.5 6V6z',next:'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z'};
+function tapZones(el,single){
+  let last=null;
+  el.addEventListener('click',e=>{
+    const b=el.getBoundingClientRect(), x=e.clientX-b.left, now=performance.now();
+    if(last&&now-last.t<300&&Math.abs(x-last.x)<60){
+      clearTimeout(last.timer);last=null;
+      const zone=x<b.width/3?'prev':x>b.width*2/3?'next':'pp';
+      if(zone==='prev')act('previous');else if(zone==='next')act('next');else playPause();
+      const fx=document.createElement('div');fx.className='tapfx';fx.style.left=(zone==='prev'?b.width/6:zone==='next'?b.width*5/6:b.width/2)+'px';
+      const icon=zone==='pp'?E.ppicon.getAttribute('d'):TAP_ICONS[zone];   // after playPause(): shows the new state
+      fx.innerHTML=`<svg viewBox="0 0 24 24"><path d="${icon}"/></svg>`;el.append(fx);setTimeout(()=>fx.remove(),650);
+      return;
+    }
+    if(last)clearTimeout(last.timer);
+    last={t:now,x,timer:single?setTimeout(()=>{last=null;single()},300):0};
+  });
+}
+tapZones(E.artwrap);tapZones(document.querySelector('#fs .fsmain'),()=>nextFsStyle());
 E.back.onclick=()=>seekTo(heardPos()-10);E.fwd.onclick=()=>seekTo(heardPos()+10);
 function keys(e){
   if(e.target.closest&&e.target.closest('input'))return;
