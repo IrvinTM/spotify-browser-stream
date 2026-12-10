@@ -379,7 +379,7 @@ const FS_DRAW={
       g.fill();
     }
     g.globalCompositeOperation='source-over';
-    const s=m*.3*(1+bass*.05);
+    const s=m*.36*(1+bass*.05);
     g.save();g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=30*dpr;g.fillStyle='#000';
     g.beginPath();g.roundRect(cx-s/2,cy-s/2,s,s,8*dpr);g.fill();g.restore();
     drawArt(g,cx,cy,s,8*dpr);
