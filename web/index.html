@@ -58,7 +58,21 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #vizbtn{padding:4px;color:var(--muted)}#vizbtn svg{width:20px;height:20px}#vizbtn[aria-pressed=true]{color:var(--accent)}
 .meta{display:flex;align-items:center;gap:12px;min-width:0}
 .meta .txt{flex:1;min-width:0}
-#lyrics{color:var(--muted);flex:none}#lyrics:hover{color:var(--fg)}
+#lyrics{color:var(--muted);flex:none}#lyrics:hover{color:var(--fg)}#lyrics[aria-pressed=true]{color:var(--accent)}
+/* Synced lyrics: replaces the art (same square) while the lyrics toggle is on */
+#lyr{position:relative;width:100%;aspect-ratio:1;border-radius:8px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+  background:color-mix(in srgb,var(--tint) 80%,#000);box-shadow:0 12px 40px rgba(0,0,0,.5);padding:24px 20px 45%;
+  font-size:clamp(20px,6vw,26px);font-weight:700;line-height:1.3;transition:background-color .8s}
+#lyr::-webkit-scrollbar{display:none}
+#lyr[hidden]{display:none}
+#player.lyron #artwrap{display:none}
+#lyr p{margin:0 0 14px;color:rgba(255,255,255,.38);transition:color .3s;cursor:pointer}
+#lyr p.past{color:rgba(255,255,255,.7)}#lyr p.cur{color:#fff}
+#lyr.plain p{color:#fff;cursor:default}
+#lyr .note{font-size:12px;font-weight:400;color:rgba(255,255,255,.7);margin:0 0 16px;cursor:default}
+#lyr .msg{display:grid;place-items:center;align-content:center;gap:14px;height:100%;text-align:center;font-size:18px;color:rgba(255,255,255,.85);cursor:default}
+#lyr .msg a,#lyr .note a{color:#fff}
+body.mini #lyr{display:none}body.mini #player.lyron #artwrap{display:block}
 .marquee{overflow:hidden;white-space:nowrap;mask-image:linear-gradient(90deg,#000 90%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 90%,transparent)}
 .marquee span{display:inline-block;padding-right:40px}
 .marquee.scroll span{animation:mq var(--d,12s) linear infinite}
@@ -100,12 +114,13 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
     <button class="chip" id="qbtn" title="Audio quality">LOSSLESS</button>
   </header>
   <div id="artwrap"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div><img id="art" alt=""><canvas id="orb"></canvas><canvas id="viz"></canvas></div>
+  <div id="lyr" hidden aria-live="off"></div>
   <div class="meta">
     <div class="txt">
       <div class="marquee" id="titlebox"><span id="title">Spotify</span></div>
       <div class="marquee" id="artistbox"><span id="artist">Press play to start listening</span></div>
     </div>
-    <button class="icon" id="lyrics" title="Lyrics (L)" aria-label="Search lyrics" disabled><svg viewBox="0 0 24 24"><path d="M13.4 10.6a4 4 0 1 1 5.65-5.65 4 4 0 0 1-5.65 5.65zm-1.7-1.9L3.3 18.4a1.5 1.5 0 0 0 .1 2.1l.1.1a1.5 1.5 0 0 0 2.1.1l9.7-8.4a6 6 0 0 1-3.6-3.6zM14.5 6.5l3 3 .7-.7-3-3z"/></svg></button>
+    <button class="icon" id="lyrics" title="Lyrics (L)" aria-label="Lyrics" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M13.4 10.6a4 4 0 1 1 5.65-5.65 4 4 0 0 1-5.65 5.65zm-1.7-1.9L3.3 18.4a1.5 1.5 0 0 0 .1 2.1l.1.1a1.5 1.5 0 0 0 2.1.1l9.7-8.4a6 6 0 0 1-3.6-3.6zM14.5 6.5l3 3 .7-.7-3-3z"/></svg></button>
   </div>
   <div>
     <div class="seek" id="seek" role="slider" aria-label="Seek" tabindex="0"><div class="rail"><div class="fill" id="fill"></div></div><div class="knob" id="knob"></div></div>
@@ -142,7 +157,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','artwrap','orb','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','lyr','artwrap','orb','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -560,14 +575,13 @@ function setNoArt(on){
 E.art.onload=()=>{E.art.classList.add('on');artImg=E.art;tint(E.art)};
 function show(n){
   shown=n;
-  E.lyrics.disabled=!(n.running&&n.title);
   if(!n.running){E.title.textContent='Spotify is not running';E.artist.textContent='Open it in the desktop tab';E.album.textContent='Spotify';return}
   E.title.textContent=n.title||'—';E.artist.textContent=n.artist||'';E.album.textContent=n.album||'Spotify';
   document.title=(n.title?n.title+' · '+n.artist:'Spotify Audio');
   if(n.art&&E.art.getAttribute('src')!==n.art){E.art.classList.remove('on');E.art.src=n.art}
   setNoArt(!n.art);
   requestAnimationFrame(()=>{marquee(E.titlebox);marquee(E.artistbox)});
-  fsFill();
+  fsFill();lyrLoad();
   if(ms)ms.metadata=new MediaMetadata({title:n.title,artist:n.artist,album:n.album,artwork:n.art?[{src:n.art,sizes:'640x640',type:'image/jpeg'}]:[{src:orbImage(),sizes:'512x512',type:'image/png'}]});
 }
 function update(n){
@@ -624,13 +638,66 @@ function playPause(){
 }
 E.pp.onclick=playPause;
 E.next.onclick=()=>act('next');E.prev.onclick=()=>act('previous');
-// Google search for the lyrics of the song being heard. Drop Spotify's " - Remastered 2011"-style suffixes.
-function lyrics(){
-  if(!shown.title)return;
-  const q=`${shown.title.replace(/ - .*$/,'')} ${(shown.artist||'').split(',')[0]} lyrics`;
-  window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank','noopener');
+// ---- lyrics ----
+// Time-synced lyrics from LRCLIB (free, open lyrics database), fetched through the VM (api/lyrics) so a
+// filtered network only ever talks to this server. The line you hear is highlighted and kept in view;
+// tap a line to jump there. When nothing is found, a Google search link is offered instead.
+function lyricsSearchUrl(){
+  const q=`${(shown.title||'').replace(/ - .*$/,'')} ${(shown.artist||'').split(',')[0]} lyrics`;
+  return 'https://www.google.com/search?q='+encodeURIComponent(q);
 }
-E.lyrics.onclick=lyrics;
+let lyrOn=store.get('lyr')==='1', lyrKey='', lyrLines=null, lyrIdx=-2, lyrRaf=0, lyrUserScroll=0;
+const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function lyrMsg(html){E.lyr.className='';E.lyr.innerHTML=`<div class="msg">${html}</div>`}
+async function lyrLoad(){
+  if(!lyrOn)return;
+  if(!shown.running||!shown.title){lyrKey='';lyrLines=null;lyrMsg('Play a song to see its lyrics');return}
+  const key=shown.trackid||shown.title;if(key===lyrKey)return;
+  lyrKey=key;lyrLines=null;lyrIdx=-2;lyrMsg('Loading lyrics…');
+  const q=new URLSearchParams({t:shown.title,a:shown.artist||'',al:shown.album||'',d:Math.round(shown.length||0)});
+  let r;try{r=await api('lyrics?'+q)}catch(e){r=null}
+  if(key!==lyrKey)return;                                   // the song changed while we waited
+  const google=`<a href="${lyricsSearchUrl()}" target="_blank" rel="noopener">Search on Google</a>`;
+  if(!r){lyrKey='';lyrMsg(`Couldn't load lyrics right now.<br>${google}`);return}
+  if(r.instrumental)return lyrMsg('♪ Instrumental ♪');
+  if(r.synced){
+    lyrLines=r.synced;E.lyr.className='';E.lyr.scrollTop=0;
+    E.lyr.innerHTML=r.synced.map(([t,l],i)=>`<p data-i="${i}">${l?esc(l):'♪'}</p>`).join('');
+    lyrTick();return;
+  }
+  if(r.plain){E.lyr.className='plain';E.lyr.scrollTop=0;
+    E.lyr.innerHTML=`<p class="note">These lyrics aren't synced to the song yet.</p>`+r.plain.split('\n').map(l=>`<p>${esc(l)||'&nbsp;'}</p>`).join('');return}
+  lyrMsg(`No lyrics found for this song.<br>${google}`);
+}
+function lyrTick(){
+  lyrRaf=0;
+  if(!lyrOn||!lyrLines||document.hidden)return;
+  const p=heardPos()+.25;                                   // light up a hair early, like Spotify does
+  let i=-1;for(let k=0;k<lyrLines.length&&lyrLines[k][0]<=p;k++)i=k;
+  if(i!==lyrIdx){
+    const ps=E.lyr.children;
+    for(let k=0;k<ps.length;k++)ps[k].className=k<i?'past':k===i?'cur':'';
+    lyrIdx=i;
+    if(performance.now()-lyrUserScroll>3000){              // don't fight someone reading ahead
+      const el=ps[Math.max(0,i)];
+      if(el)E.lyr.scrollTo({top:el.offsetTop-E.lyr.clientHeight*.3,behavior:'smooth'});
+    }
+  }
+  lyrRaf=requestAnimationFrame(lyrTick);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!lyrRaf)lyrTick()});
+for(const ev of ['wheel','touchmove'])E.lyr.addEventListener(ev,()=>{lyrUserScroll=performance.now()},{passive:true});
+E.lyr.addEventListener('click',e=>{
+  const el=e.target.closest('p[data-i]');
+  if(el&&lyrLines&&latest&&latest.trackid===shown.trackid){lyrUserScroll=0;seekTo(lyrLines[+el.dataset.i][0])}
+});
+function setLyrics(on){
+  lyrOn=on;store.set('lyr',on?'1':'0');
+  E.lyrics.setAttribute('aria-pressed',on);E.lyr.hidden=!on;E.player.classList.toggle('lyron',on);
+  if(on){lyrIdx=-2;lyrLoad();if(!lyrRaf)lyrTick()}else{cancelAnimationFrame(lyrRaf);lyrRaf=0}
+}
+E.lyrics.onclick=()=>setLyrics(!lyrOn);
+setLyrics(lyrOn);
 // Double-tap the art: left third = previous, middle = play/pause, right third = next (like video apps).
 // A single tap keeps its own meaning (changing the full-screen style), delayed just long enough to tell them apart.
 const TAP_ICONS={prev:'M6 6h2v12H6zm3.5 6 8.5 6V6z',next:'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z'};
@@ -676,7 +743,7 @@ function keys(e){
   else if(e.code==='Escape')fsClose();
   else if(e.code==='KeyS'&&!E.fs.hidden&&!e.ctrlKey&&!e.metaKey&&!e.altKey)nextFsStyle();
   else if(e.code==='KeyV'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)e.shiftKey?(E.fs.hidden?fsOpen():fsClose()):setViz(!vizOn);
-  else if(e.code==='KeyL'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)lyrics();
+  else if(e.code==='KeyL'&&!e.ctrlKey&&!e.metaKey&&!e.altKey)setLyrics(!lyrOn);
 }
 document.addEventListener('keydown',keys);
 if(ms){

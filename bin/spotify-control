@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""Tiny HTTP API for the /audio/ page: Spotify now-playing info, playback controls, album art.
+"""Tiny HTTP API for the /audio/ page: Spotify now-playing info, playback controls, album art, lyrics.
 
 Talks to the Spotify desktop app over MPRIS (D-Bus) via busctl. Listens on 127.0.0.1 only;
 Caddy exposes it at /audio/api/* behind the same basic auth as the audio page.
 """
 import json
+import re
 import subprocess
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 BIND = ("127.0.0.1", 8010)
 MPRIS = ["org.mpris.MediaPlayer2.spotify", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player"]
 ACTIONS = {"playpause": "PlayPause", "play": "Play", "pause": "Pause", "next": "Next", "previous": "Previous"}
 ART_PREFIX = "https://i.scdn.co/image/"  # only proxy Spotify's image CDN
 art_cache = {}  # url -> (content_type, bytes); a handful of covers, kept small
+LRCLIB = "https://lrclib.net/api/"  # free, open lyrics database with time-synced (LRC) lyrics; no key needed
+LRC_UA = "spotify-browser-stream (https://github.com/IrvinTM/spotify-browser-stream)"
+lyrics_cache = {}  # (title, artist, album, duration) -> lyrics dict
+LRC_LINE = re.compile(r"((?:\[\d+:\d+(?:[.:]\d+)?\])+)(.*)")
+LRC_TAG = re.compile(r"\[(\d+):(\d+(?:[.:]\d+)?)\]")
 
 
 def busctl(*args):
@@ -57,6 +64,52 @@ def fetch_art(url):
     return art_cache[url]
 
 
+def lrclib(endpoint, **params):
+    req = urllib.request.Request(LRCLIB + endpoint + "?" + urlencode(params), headers={"User-Agent": LRC_UA})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def parse_lrc(text):
+    """'[01:02.50]line' (a line may carry several time tags) -> sorted [[seconds, line], ...]"""
+    out = []
+    for raw in text.splitlines():
+        m = LRC_LINE.match(raw.strip())
+        if m:
+            for mm, ss in LRC_TAG.findall(m.group(1)):
+                out.append([int(mm) * 60 + float(ss.replace(":", ".")), m.group(2).strip()])
+    return sorted(out, key=lambda x: x[0])
+
+
+def find_lyrics(title, artist, album, duration):
+    key = (title, artist, album, round(duration))
+    if key in lyrics_cache:
+        return lyrics_cache[key]
+    artist1 = artist.split(",")[0].strip()
+    hit = lrclib("get", track_name=title, artist_name=artist1, album_name=album, duration=round(duration))
+    if not hit or not (hit.get("syncedLyrics") or hit.get("plainLyrics") or hit.get("instrumental")):
+        # Fuzzy fallback: drop "- Remastered 2011" / "(feat. X)" and pick the closest length, synced first.
+        bare = re.sub(r"\s+-\s+.*$|\s*[(\[](feat|with|ft)\.?\s[^)\]]*[)\]]", "", title, flags=re.I).strip()
+        found = lrclib("search", track_name=bare or title, artist_name=artist1) or []
+        found = [f for f in found if not duration or abs((f.get("duration") or 0) - duration) <= 5]
+        found.sort(key=lambda f: (not f.get("syncedLyrics"), abs((f.get("duration") or 0) - duration)))
+        hit = found[0] if found else None
+    res = {"synced": None, "plain": None, "instrumental": False}
+    if hit:
+        res["synced"] = parse_lrc(hit.get("syncedLyrics") or "") or None
+        res["plain"] = hit.get("plainLyrics") or None
+        res["instrumental"] = bool(hit.get("instrumental"))
+    if len(lyrics_cache) > 200:
+        lyrics_cache.clear()
+    lyrics_cache[key] = res
+    return res
+
+
 class Handler(BaseHTTPRequestHandler):
     def send(self, code, body, ctype="application/json", cache="no-store"):
         if isinstance(body, (dict, list)):
@@ -81,6 +134,16 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send(502, {"error": str(e)})
             return self.send(200, data, ctype, "public, max-age=86400")
+        if u.path == "/lyrics":
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if not q.get("t"):
+                return self.send(400, {"error": "t (title) required"})
+            try:
+                d = float(q.get("d") or 0)
+                res = find_lyrics(q["t"], q.get("a", ""), q.get("al", ""), d)
+            except Exception as e:
+                return self.send(502, {"error": str(e)})
+            return self.send(200, res, cache="private, max-age=3600")
         self.send(404, {"error": "not found"})
 
     def do_POST(self):

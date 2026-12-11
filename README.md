@@ -20,7 +20,7 @@ Spotify runs on a Linux VM (inside a KasmVNC web desktop). Its audio is captured
 |---|---|
 | `pipewire/50-spotify-sink.conf` | Virtual output `spotify` at 44.1 kHz (Spotify's native rate) so nothing is resampled |
 | `bin/spotify-stream` + `systemd/spotify-stream.service` | Captures the sink at 24-bit and pushes two Icecast mounts: `/lossless.ogg` (FLAC) and `/opus.ogg` (Opus 256 kbps) |
-| `bin/spotify-control` + `systemd/spotify-control.service` | Python (stdlib only) API on `127.0.0.1:8010`: now playing, play/pause/next/previous, seek, album-art proxy. Talks to Spotify over MPRIS with `busctl` |
+| `bin/spotify-control` + `systemd/spotify-control.service` | Python (stdlib only) API on `127.0.0.1:8010`: now playing, play/pause/next/previous, seek, album-art proxy, lyrics lookup (LRCLIB). Talks to Spotify over MPRIS with `busctl` |
 | `web/index.html` + `web/lowlat.js` | The listening page (see below) and its low-latency audio player |
 | `caddy/audio.caddy` | Routes `/audio/`, `/audio/api/*`, `/audio/stream/*` behind HTTP basic auth, and answers `/favicon.ico` |
 | `fail2ban/` | Optional jail that bans wrong-password attempts (not a browser's normal password-less first request) |
@@ -47,10 +47,11 @@ Resource use beyond Spotify itself: ~80 MB RAM, ~1% of one CPU core. Bandwidth: 
 <sub>Screenshots use a made-up demo track and cover; the animations are from live audio.</sub>
 
 - Spotify-style now-playing screen: album art, background tinted from the art's colours, scrolling long titles.
-- Controls: play/pause, previous/next, ±10 s, a draggable seek bar, local volume (desktop), LOSSLESS / OPUS 256 toggle, and a lyrics button (🎤) that opens a Google search for the current song's lyrics in a new tab.
+- Controls: play/pause, previous/next, ±10 s, a draggable seek bar, local volume (desktop), LOSSLESS / OPUS 256 toggle, and a lyrics toggle (🎤).
 - **Visualizer** (bars button, bottom bar, or `V`): frequency bars over the bottom of the album art. Drawn entirely in the browser from the audio it is already playing (Web Audio `AnalyserNode`), so it costs the VM nothing; it stops drawing when paused, switched off or the tab is hidden.
 - **Full-screen visualizer** (hold the bars button, or `Shift+V`; back button or `Esc` closes): album art inside a circular, colour-cycling spectrum, an oscilloscope of the waveform, and live peak / RMS level, dominant frequency and musical note. Five art styles (chip at top right, tap the art, or `S`): **Ring** (spectrum around circular art), **Vinyl** (picture-disc record spinning at 33⅓ rpm with the art printed across it, glowing grooves, tonearm that lifts when paused), **Cover** (square art with a pulsing colour glow over a mirrored equalizer), **Waves** (layered colour waves over a blurred-art backdrop), **Pulse** (beat-triggered ripples and dancing dots).
-- Keyboard: `Space` play/pause, `←`/`→` ±10 s, `Shift+←`/`Shift+→` previous/next, `L` lyrics, `V` visualizer, `Shift+V` full-screen visualizer.
+- Synced lyrics: the 🎤 toggle swaps the album art for the song's lyrics, karaoke style. The line you're hearing lights up and stays in view (it follows the stream delay, so it matches what you hear, not Spotify). Tap a line to jump there. Lyrics come from [LRCLIB](https://lrclib.net), a free open lyrics database, fetched through the VM, so the page only talks to your server. If a song only has plain lyrics they're shown unsynced; if it has none, you get a Google search link.
+- Keyboard: `Space` play/pause, `←`/`→` ±10 s, `Shift+←`/`Shift+→` previous/next, `L` lyrics on/off, `V` visualizer, `Shift+V` full-screen visualizer.
 - **Double-tap the album art** (main screen or full-screen visualizer): left third = previous, middle = play/pause, right third = next, with a brief icon to confirm. A single tap in the full-screen visualizer still changes the style.
 - **Mouse wheel over the album art** (main screen or full-screen visualizer) changes the volume, 5% per notch, with a small readout over the art. Elsewhere the page scrolls normally.
 - Phone lock screen and notification: art, title and controls (Media Session).
