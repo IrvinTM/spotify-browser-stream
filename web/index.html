@@ -60,11 +60,19 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 .meta .txt{flex:1;min-width:0}
 #lyrics{color:var(--muted);flex:none}#lyrics:hover{color:var(--fg)}#lyrics[aria-pressed=true]{color:var(--accent)}
 /* Synced lyrics: replaces the art (same square) while the lyrics toggle is on */
-#lyr{position:relative;width:100%;aspect-ratio:1;border-radius:8px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
-  background:color-mix(in srgb,var(--tint) 80%,#000);box-shadow:0 12px 40px rgba(0,0,0,.5);padding:24px 20px 45%;
+#lyrbox{position:relative;width:100%;aspect-ratio:1;border-radius:8px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#lyrbox[hidden]{display:none}
+#lyr{position:relative;height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
+  background:color-mix(in srgb,var(--tint) 80%,#000);padding:24px 20px 45%;
   font-size:clamp(20px,6vw,26px);font-weight:700;line-height:1.3;transition:background-color .8s}
 #lyr::-webkit-scrollbar{display:none}
-#lyr[hidden]{display:none}
+/* timing nudge for devices whose output delay the browser can't see (e.g. Bluetooth) */
+.lyrsync{position:absolute;right:10px;bottom:10px;z-index:2;display:flex;align-items:center;gap:2px;padding:2px;border-radius:999px;
+  background:rgba(0,0,0,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:11px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+.lyrsync[hidden]{display:none}
+.lyrsync button{border:0;background:none;color:#fff;font:inherit;font-size:16px;line-height:1;width:28px;height:28px;border-radius:50%;cursor:pointer}
+.lyrsync button:hover{background:rgba(255,255,255,.15)}
+.lyrsync span{min-width:74px;text-align:center}
 #player.lyron #artwrap{display:none}
 #lyr p{margin:0 0 14px;color:rgba(255,255,255,.38);transition:color .3s;cursor:pointer}
 #lyr p.past{color:rgba(255,255,255,.7)}#lyr p.cur{color:#fff}
@@ -72,7 +80,7 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #lyr .note{font-size:12px;font-weight:400;color:rgba(255,255,255,.7);margin:0 0 16px;cursor:default}
 #lyr .msg{display:grid;place-items:center;align-content:center;gap:14px;height:100%;text-align:center;font-size:18px;color:rgba(255,255,255,.85);cursor:default}
 #lyr .msg a,#lyr .note a{color:#fff}
-body.mini #lyr{display:none}body.mini #player.lyron #artwrap{display:block}
+body.mini #lyrbox{display:none}body.mini #player.lyron #artwrap{display:block}
 .marquee{overflow:hidden;white-space:nowrap;mask-image:linear-gradient(90deg,#000 90%,transparent);-webkit-mask-image:linear-gradient(90deg,#000 90%,transparent)}
 .marquee span{display:inline-block;padding-right:40px}
 .marquee.scroll span{animation:mq var(--d,12s) linear infinite}
@@ -114,7 +122,8 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
     <button class="chip" id="qbtn" title="Audio quality">LOSSLESS</button>
   </header>
   <div id="artwrap"><div class="ph"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div><img id="art" alt=""><canvas id="orb"></canvas><canvas id="viz"></canvas></div>
-  <div id="lyr" hidden aria-live="off"></div>
+  <div id="lyrbox" hidden><div id="lyr" aria-live="off"></div>
+    <div class="lyrsync" id="lyrsync" hidden><button id="lyrlate" title="Lyrics ahead of the singing? Show them later" aria-label="Show lyrics later">−</button><span id="lyroff" title="Lyrics timing on this device">In sync</span><button id="lyrearly" title="Lyrics behind the singing? Show them earlier" aria-label="Show lyrics earlier">+</button></div></div>
   <div class="meta">
     <div class="txt">
       <div class="marquee" id="titlebox"><span id="title">Spotify</span></div>
@@ -157,7 +166,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','lyr','artwrap','orb','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','lyr','lyrbox','lyrsync','lyroff','lyrlate','lyrearly','artwrap','orb','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -646,9 +655,9 @@ function lyricsSearchUrl(){
   const q=`${(shown.title||'').replace(/ - .*$/,'')} ${(shown.artist||'').split(',')[0]} lyrics`;
   return 'https://www.google.com/search?q='+encodeURIComponent(q);
 }
-let lyrOn=store.get('lyr')==='1', lyrKey='', lyrLines=null, lyrIdx=-2, lyrRaf=0, lyrUserScroll=0;
+let lyrOn=store.get('lyr')==='1', lyrOff=+store.get('lyrOff')||0, lyrKey='', lyrLines=null, lyrIdx=-2, lyrRaf=0, lyrUserScroll=0;
 const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function lyrMsg(html){E.lyr.className='';E.lyr.innerHTML=`<div class="msg">${html}</div>`}
+function lyrMsg(html){E.lyrsync.hidden=true;E.lyr.className='';E.lyr.innerHTML=`<div class="msg">${html}</div>`}
 async function lyrLoad(){
   if(!lyrOn)return;
   if(!shown.running||!shown.title){lyrKey='';lyrLines=null;lyrMsg('Play a song to see its lyrics');return}
@@ -661,18 +670,18 @@ async function lyrLoad(){
   if(!r){lyrKey='';lyrMsg(`Couldn't load lyrics right now.<br>${google}`);return}
   if(r.instrumental)return lyrMsg('♪ Instrumental ♪');
   if(r.synced){
-    lyrLines=r.synced;E.lyr.className='';E.lyr.scrollTop=0;
+    lyrLines=r.synced;E.lyr.className='';E.lyrsync.hidden=false;E.lyr.scrollTop=0;
     E.lyr.innerHTML=r.synced.map(([t,l],i)=>`<p data-i="${i}">${l?esc(l):'♪'}</p>`).join('');
     lyrTick();return;
   }
-  if(r.plain){E.lyr.className='plain';E.lyr.scrollTop=0;
+  if(r.plain){E.lyrsync.hidden=true;E.lyr.className='plain';E.lyr.scrollTop=0;
     E.lyr.innerHTML=`<p class="note">These lyrics aren't synced to the song yet.</p>`+r.plain.split('\n').map(l=>`<p>${esc(l)||'&nbsp;'}</p>`).join('');return}
   lyrMsg(`No lyrics found for this song.<br>${google}`);
 }
 function lyrTick(){
   lyrRaf=0;
   if(!lyrOn||!lyrLines||document.hidden)return;
-  const p=heardPos()+.25;                                   // light up a hair early, like Spotify does
+  const p=heardPos()+.25+lyrOff;                            // light up a hair early, like Spotify does
   let i=-1;for(let k=0;k<lyrLines.length&&lyrLines[k][0]<=p;k++)i=k;
   if(i!==lyrIdx){
     const ps=E.lyr.children;
@@ -680,7 +689,8 @@ function lyrTick(){
     lyrIdx=i;
     if(performance.now()-lyrUserScroll>3000){              // don't fight someone reading ahead
       const el=ps[Math.max(0,i)];
-      if(el)E.lyr.scrollTo({top:el.offsetTop-E.lyr.clientHeight*.3,behavior:'smooth'});
+      const top=el?el.offsetTop-E.lyr.clientHeight*.3:0;          // glide line to line; jump on seeks / first load
+      if(el)E.lyr.scrollTo({top,behavior:Math.abs(top-E.lyr.scrollTop)>E.lyr.clientHeight?'auto':'smooth'});
     }
   }
   lyrRaf=requestAnimationFrame(lyrTick);
@@ -693,10 +703,17 @@ E.lyr.addEventListener('click',e=>{
 });
 function setLyrics(on){
   lyrOn=on;store.set('lyr',on?'1':'0');
-  E.lyrics.setAttribute('aria-pressed',on);E.lyr.hidden=!on;E.player.classList.toggle('lyron',on);
+  E.lyrics.setAttribute('aria-pressed',on);E.lyrbox.hidden=!on;E.player.classList.toggle('lyron',on);
   if(on){lyrIdx=-2;lyrLoad();if(!lyrRaf)lyrTick()}else{cancelAnimationFrame(lyrRaf);lyrRaf=0}
 }
 E.lyrics.onclick=()=>setLyrics(!lyrOn);
+// Per-device timing nudge in 0.1 s steps, remembered (headphones/speakers keep their own delay).
+function nudgeLyrics(d){
+  lyrOff=Math.round(Math.max(-3,Math.min(3,lyrOff+d))*10)/10;store.set('lyrOff',lyrOff);
+  E.lyroff.textContent=lyrOff?Math.abs(lyrOff).toFixed(1)+' s '+(lyrOff>0?'earlier':'later'):'In sync';
+  lyrIdx=-2;lyrUserScroll=0;
+}
+E.lyrearly.onclick=()=>nudgeLyrics(.1);E.lyrlate.onclick=()=>nudgeLyrics(-.1);nudgeLyrics(0);
 setLyrics(lyrOn);
 // Double-tap the art: left third = previous, middle = play/pause, right third = next (like video apps).
 // A single tap keeps its own meaning (changing the full-screen style), delayed just long enough to tell them apart.
