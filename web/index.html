@@ -43,7 +43,16 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
   background:radial-gradient(ellipse at 50% 40%,var(--tint) 0%,#000 75%);color:var(--fg)}
 #fs[hidden]{display:none}
-#fs .fsmain{position:relative;flex:1;min-height:0}
+#fs .fsbody{position:relative;flex:1;min-height:0;display:flex;gap:24px}
+#fs .fsmain{position:relative;flex:1;min-width:0;min-height:0}
+#fs .fsact{display:flex;align-items:center;gap:4px}
+#fslyr{color:var(--muted)}#fslyr[aria-pressed=true]{color:var(--accent)}
+/* lyrics in full screen: beside the visual on wide screens, in its place on narrow ones */
+#fs #lyrbox{aspect-ratio:auto;height:100%;flex:none;width:100%;box-shadow:none;background:rgba(0,0,0,.25)}
+#fs #lyr{background:none;padding-bottom:60vh;font-size:clamp(22px,3.2vh,34px);
+  -webkit-mask-image:linear-gradient(transparent,#000 6%,#000 88%,transparent);mask-image:linear-gradient(transparent,#000 6%,#000 88%,transparent)}
+#fs .fsbody.lyron .fsmain{display:none}
+@media (min-width:900px){#fs #lyrbox{width:min(42%,640px)}#fs .fsbody.lyron .fsmain{display:block}#fs #lyr{padding:32px 32px 60vh}}
 #fsspec{position:absolute;inset:0;width:100%;height:100%}
 #fs>*{position:relative;z-index:1}
 /* the art is drawn on the canvas; this <img> is its source, and the blurred backdrop of the Waves style */
@@ -155,9 +164,10 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
   <header>
     <button class="icon" id="fsclose" title="Close (Esc)" aria-label="Close visualizer"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
     <div class="src"><span>Visualizer</span><b id="fstitle">Spotify</b></div>
-    <button class="chip" id="fsstyle" title="Art style (S) · or tap the art">RING</button>
+    <div class="fsact"><button class="icon" id="fslyr" title="Lyrics (L)" aria-label="Lyrics" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M13.4 10.6a4 4 0 1 1 5.65-5.65 4 4 0 0 1-5.65 5.65zm-1.7-1.9L3.3 18.4a1.5 1.5 0 0 0 .1 2.1l.1.1a1.5 1.5 0 0 0 2.1.1l9.7-8.4a6 6 0 0 1-3.6-3.6zM14.5 6.5l3 3 .7-.7-3-3z"/></svg></button>
+    <button class="chip" id="fsstyle" title="Art style (S) · or tap the art">RING</button></div>
   </header>
-  <div class="fsmain" title="Tap to change style · double-tap left/middle/right: previous/play-pause/next"><canvas id="fsspec"></canvas></div>
+  <div class="fsbody"><div class="fsmain" title="Tap to change style · double-tap left/middle/right: previous/play-pause/next"><canvas id="fsspec"></canvas></div></div>
   <canvas id="fswave"></canvas>
   <div class="fsread"><span>Peak<b id="fspk">—</b></span><span>RMS<b id="fsrms">—</b></span><span>Dominant<b id="fshz">—</b></span><span>Note<b id="fsnote">—</b></span></div>
 </div>
@@ -166,7 +176,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','lyr','lyrbox','lyrsync','lyroff','lyrlate','lyrearly','artwrap','orb','fs','fsclose','fsstyle','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','lyr','lyrbox','lyrsync','lyroff','lyrlate','lyrearly','artwrap','orb','fs','fsclose','fsstyle','fslyr','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -292,13 +302,13 @@ setFsStyle(fsStyle);
 function fsOpen(){
   if(!E.fs.hidden)return;
   if(!usingLL&&streaming())hookElement();
-  E.fs.hidden=false;fsFill();
+  E.fs.hidden=false;fsFill();placeLyrics();
   try{history.pushState({fs:1},'')}catch(e){}   // phone back button closes it
   fsLoop();
 }
 function fsClose(fromPop){
   if(E.fs.hidden)return;
-  E.fs.hidden=true;cancelAnimationFrame(fsRaf);fsRaf=0;
+  E.fs.hidden=true;cancelAnimationFrame(fsRaf);fsRaf=0;placeLyrics();
   if(!fromPop&&history.state&&history.state.fs)history.back();
 }
 addEventListener('popstate',()=>fsClose(true));
@@ -460,7 +470,7 @@ function fsLoop(){
   const [w,h]=fitCanvas(E.fsspec,dpr), g=E.fsspec.getContext('2d'), dt=Math.min(.1,fsLast?(now-fsLast)/1000:0);
   fsLast=now;fsHue=(fsHue+.25)%360;
   g.clearRect(0,0,w,h);g.lineCap='round';
-  FS_DRAW[fsStyle]({g,w,h,dpr,dt,now,bass,cx:w/2,cy:h/2,m:Math.min(w,h)});
+  if(w&&h)FS_DRAW[fsStyle]({g,w,h,dpr,dt,now,bass,cx:w/2,cy:h/2,m:Math.min(w,h)});
 
   // oscilloscope + levels
   const [ww,wh]=fitCanvas(E.fswave,dpr), x=E.fswave.getContext('2d');
@@ -703,10 +713,17 @@ E.lyr.addEventListener('click',e=>{
 });
 function setLyrics(on){
   lyrOn=on;store.set('lyr',on?'1':'0');
-  E.lyrics.setAttribute('aria-pressed',on);E.lyrbox.hidden=!on;E.player.classList.toggle('lyron',on);
+  E.lyrics.setAttribute('aria-pressed',on);E.fslyr.setAttribute('aria-pressed',on);
+  E.lyrbox.hidden=!on;E.player.classList.toggle('lyron',on);placeLyrics();
   if(on){lyrIdx=-2;lyrLoad();if(!lyrRaf)lyrTick()}else{cancelAnimationFrame(lyrRaf);lyrRaf=0}
 }
-E.lyrics.onclick=()=>setLyrics(!lyrOn);
+E.lyrics.onclick=E.fslyr.onclick=()=>setLyrics(!lyrOn);
+// One lyrics panel, moved between the player (in place of the art) and the full screen (beside the visual).
+function placeLyrics(){
+  const body=document.querySelector('#fs .fsbody'), home=E.fs.hidden?E.artwrap:body.lastElementChild;
+  body.classList.toggle('lyron',lyrOn);
+  if(home!==E.lyrbox&&home.nextElementSibling!==E.lyrbox){home.after(E.lyrbox);lyrIdx=-2}
+}
 // Per-device timing nudge in 0.1 s steps, remembered (headphones/speakers keep their own delay).
 function nudgeLyrics(d){
   lyrOff=Math.round(Math.max(-3,Math.min(3,lyrOff+d))*10)/10;store.set('lyrOff',lyrOff);
