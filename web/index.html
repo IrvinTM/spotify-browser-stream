@@ -60,6 +60,10 @@ header .src b{font-size:13px;letter-spacing:0;text-transform:none}
 #fs>#fsart{position:absolute;z-index:0;left:-60px;top:-60px;width:calc(100% + 120px);height:calc(100% + 120px);object-fit:cover;
   filter:blur(40px) saturate(1.4);opacity:0;transition:opacity .6s;pointer-events:none}
 #fs.st-waves>#fsart{opacity:.45}
+/* image themes (themes/themes.json): the picture fills the screen behind everything */
+#fs>#fsbg{position:absolute;z-index:0;inset:0;width:100%;height:100%;display:none;pointer-events:none}
+#fs.themed>#fsbg{display:block}
+#fs.themed #fswave{background:none}
 #fs .fsmain{cursor:pointer}
 #fswave{width:100%;height:clamp(110px,calc(28vh - 100px),300px);display:block;border-radius:8px;background:rgba(0,0,0,.35)}
 .fsread{width:100%;max-width:clamp(560px,50vw,900px);margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;font-size:clamp(10px,.9vh,13px);color:var(--muted);text-align:center;text-transform:uppercase;letter-spacing:.08em}
@@ -161,7 +165,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
   <div id="st"></div>
 </div>
 <div id="fs" hidden>
-  <img id="fsart" alt="">
+  <img id="fsart" alt=""><canvas id="fsbg"></canvas>
   <header>
     <button class="icon" id="fsclose" title="Close (Esc)" aria-label="Close visualizer"><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
     <div class="src"><span>Visualizer</span><b id="fstitle">Spotify</b></div>
@@ -177,7 +181,7 @@ body.mini #pp{width:48px;height:48px}body.mini .ctl .icon svg{width:26px;height:
 <script>
 // Element refs are cached: in Document PiP the player lives in another document.
 const E={};['player','a','st','art','title','artist','album','titlebox','artistbox','fill','knob','pos','len','seek',
-  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','lyr','lyrbox','lyrsync','lyroff','lyrlate','lyrearly','artwrap','orb','fs','fsclose','fsstyle','fslyr','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
+  'ppicon','pp','prev','next','back','fwd','pipbtn','lyrics','qbtn','fastbtn','vizbtn','viz','lyr','lyrbox','lyrsync','lyroff','lyrlate','lyrearly','artwrap','orb','fs','fsclose','fsstyle','fslyr','fsbg','fstitle','fsspec','fsart','fswave','fspk','fsrms','fshz','fsnote','vol','device'].forEach(id=>E[id]=document.getElementById(id));
 const a=E.a, PLAY='M8 5v14l11-7z', PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 const ms=('mediaSession' in navigator)?navigator.mediaSession:null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -292,10 +296,14 @@ function fsFill(){
   E.fsart.hidden=!shown.art;
 }
 const FS_STYLES=['ring','vinyl','cover','waves','pulse'];
-let fsStyle=FS_STYLES.includes(store.get('fsStyle'))?store.get('fsStyle'):'ring';
+const THEMES={};   // extra styles from themes/themes.json (your own pictures; not part of the repo)
+const wantStyle=store.get('fsStyle');   // may name a theme, which only exists once themes.json loads
+let fsStyle=FS_STYLES.includes(wantStyle)?wantStyle:'ring';
 function setFsStyle(st){
-  fsStyle=st;store.set('fsStyle',st);E.fsstyle.textContent=st.toUpperCase();
+  if(!FS_STYLES.includes(st))st='ring';
+  fsStyle=st;store.set('fsStyle',st);E.fsstyle.textContent=(THEMES[st]?THEMES[st].name:st).toUpperCase();
   FS_STYLES.forEach(x=>E.fs.classList.toggle('st-'+x,x===st));
+  E.fs.classList.toggle('themed',!!THEMES[st]);
 }
 const nextFsStyle=()=>setFsStyle(FS_STYLES[(FS_STYLES.indexOf(fsStyle)+1)%FS_STYLES.length]);
 E.fsstyle.onclick=nextFsStyle;
@@ -449,6 +457,86 @@ const FS_DRAW={
     drawArt(g,cx,cy,2*r0,true);
   },
 };
+
+// ---- image themes ----
+// themes/themes.json on the server: [{"name":"…","img":"file.jpg","color":"#38f2d0",
+//   "pos":[0.7,0.5],            // which part of the picture stays in view when cropped (0–1, x/y)
+//   "orb":[0.34,0.32,0.09]}]     // optional: a spot in the picture (x, y, radius; fractions of its width/height)
+//                                   that glows and throws rays with the music
+const hexRgb=h=>{const n=parseInt(h.slice(1),16);return [n>>16&255,n>>8&255,n&255].join(',')};
+// The still part of the backdrop, rebuilt only when the screen size changes. Wide screens: the picture
+// covers everything. Tall ones (phones): the whole picture across the width, over a blurred copy of itself.
+function themeFrame(th,W,H){
+  const im=th.im, ar=im.naturalWidth/im.naturalHeight;
+  if(th.frame&&th.frame.width===W&&th.frame.height===H)return th.layout;
+  const c=th.frame=document.createElement('canvas');c.width=W;c.height=H;const f=c.getContext('2d');
+  const cover=()=>{const sc=Math.max(W/im.naturalWidth,H/im.naturalHeight), iw=im.naturalWidth*sc, ih=im.naturalHeight*sc, [px,py]=th.pos||[.5,.5];
+    return {dx:(W-iw)*px,dy:(H-ih)*py,iw,ih}};
+  let L=cover();
+  if(W/H<ar*.7){
+    f.filter='blur(28px) brightness(.6)';f.drawImage(im,L.dx-40,L.dy-40,L.iw+80,L.ih+80);f.filter='none';
+    const iw=W*1.15, ih=iw/ar;L={dx:(W-iw)*((th.pos||[.5])[0]),dy:H*.4-ih/2,iw,ih};
+    const t=document.createElement('canvas');t.width=W;t.height=Math.ceil(ih);const tg=t.getContext('2d');
+    tg.drawImage(im,L.dx,0,iw,ih);
+    const fade=tg.createLinearGradient(0,0,0,ih);            // feather the top and bottom edges into the blur
+    fade.addColorStop(0,'rgba(0,0,0,0)');fade.addColorStop(.18,'#000');fade.addColorStop(.82,'#000');fade.addColorStop(1,'rgba(0,0,0,0)');
+    tg.globalCompositeOperation='destination-in';tg.fillStyle=fade;tg.fillRect(0,0,W,ih);
+    f.drawImage(t,0,L.dy);
+  }else f.drawImage(im,L.dx,L.dy,L.iw,L.ih);
+  return th.layout=L;
+}
+function drawTheme(th,{g,w,h,dpr,now,bass,m}){
+  // backdrop: the picture, breathing a little with the bass (zoom about the centre)
+  const [W,H]=fitCanvas(E.fsbg,dpr), b=E.fsbg.getContext('2d'), im=th.im, rgb=th.rgb;
+  b.clearRect(0,0,W,H);
+  if(im.naturalWidth){
+    const L=themeFrame(th,W,H), z=1.01+bass*.04, zx=x=>W/2+(x-W/2)*z, zy=y=>H/2+(y-H/2)*z;
+    b.drawImage(th.frame,zx(0),zy(0),W*z,H*z);
+    if(th.orb){
+      const [ox,oy,orr]=th.orb, x=zx(L.dx+ox*L.iw), y=zy(L.dy+oy*L.ih), r=orr*L.iw*z;
+      b.globalCompositeOperation='lighter';
+      const gl=b.createRadialGradient(x,y,r*.9,x,y,r*(2.2+bass*1.5));
+      gl.addColorStop(0,`rgba(${rgb},${.35+bass*.6})`);gl.addColorStop(1,`rgba(${rgb},0)`);
+      b.fillStyle=gl;b.beginPath();b.arc(x,y,r*(2.2+bass*1.5),0,2*Math.PI);b.fill();
+      b.strokeStyle=`rgba(${rgb},.85)`;b.lineCap='round';
+      const rot=now/6000;
+      for(let i=0;i<FS_BANDS;i++){                     // rays from the orb's rim, one per band
+        const v=fsLev[i];if(v<.08)continue;
+        const a=rot+i/FS_BANDS*2*Math.PI, r1=r*1.08, r2=r1+v*v*Math.min(W,H)*.22;
+        b.lineWidth=(1+v*2.5)*dpr;b.beginPath();b.moveTo(x+Math.cos(a)*r1,y+Math.sin(a)*r1);b.lineTo(x+Math.cos(a)*r2,y+Math.sin(a)*r2);b.stroke();
+      }
+      b.globalCompositeOperation='source-over';
+      b.fillStyle='#000';b.beginPath();b.arc(x,y,r*(1+bass*.06),0,2*Math.PI);b.fill();   // keep the orb itself black
+    }
+  }
+  const sh=b.createLinearGradient(0,0,0,H);          // darken top and bottom so the text and readouts stay legible
+  sh.addColorStop(0,'rgba(0,0,0,.55)');sh.addColorStop(.18,'rgba(0,0,0,.1)');sh.addColorStop(.55,'rgba(0,0,0,.15)');sh.addColorStop(1,'rgba(0,0,0,.85)');
+  b.fillStyle=sh;b.fillRect(0,0,W,H);
+  // foreground: mirrored spectrum along the bottom, and the album art in the corner
+  const n=FS_BANDS/2, bw=w/(2*n), base=h;
+  g.globalCompositeOperation='lighter';
+  for(let i=0;i<n;i++){
+    const v=Math.max(fsLev[2*i],fsLev[2*i+1]), bh=v*v*h*.4;if(bh<dpr)continue;
+    g.fillStyle=`rgba(${rgb},${.25+v*.6})`;
+    for(const x of [w/2+i*bw,w/2-(i+1)*bw])g.fillRect(x+bw*.18,base-bh,bw*.64,bh);
+  }
+  g.globalCompositeOperation='source-over';
+  if(artReady()){
+    const s=Math.min(m*.26,180*dpr), x=s*.5+8*dpr, y=h-s*.5-8*dpr-h*.06;
+    g.save();g.shadowColor=`rgba(${rgb},${.35+bass*.5})`;g.shadowBlur=(18+bass*30)*dpr;
+    g.fillStyle='#000';g.beginPath();g.roundRect(x-s/2,y-s/2,s,s,8*dpr);g.fill();g.restore();
+    drawArt(g,x,y,s,8*dpr);
+  }
+}
+fetch('themes/themes.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).then(list=>{
+  for(const t of list){
+    if(!t||!t.name||!t.img)continue;
+    const key='theme:'+t.name, im=new Image();im.src='themes/'+t.img;
+    THEMES[key]={...t,im,rgb:hexRgb(/^#[0-9a-f]{6}$/i.test(t.color||'')?t.color:'#ffffff')};
+    FS_STYLES.push(key);FS_DRAW[key]=a=>drawTheme(THEMES[key],a);
+  }
+  if(THEMES[wantStyle])setFsStyle(wantStyle);
+}).catch(()=>{});
 function fsLoop(){
   fsRaf=0;
   if(E.fs.hidden||document.hidden)return;
@@ -487,7 +575,8 @@ function fsLoop(){
     let wp=0;for(let k=0;k<n;k++){const v=Math.abs(fsTd[st+k]);if(v>wp)wp=v}
     fsGain+=(Math.min(10,.75/Math.max(wp,.02))-fsGain)*.05;      // slow auto-gain so quiet and loud songs both fill the scope
     const grad=x.createLinearGradient(0,0,ww,0);
-    for(let k=0;k<=4;k++)grad.addColorStop(k/4,`hsl(${(fsHue+k*75)%360} 90% 60%)`);
+    const th=THEMES[fsStyle];   // image themes: the scope in the theme's colour instead of the rainbow
+    for(let k=0;k<=4;k++)grad.addColorStop(k/4,th?`rgba(${th.rgb},${.55+.45*Math.abs(Math.sin(fsHue/57+k))})`:`hsl(${(fsHue+k*75)%360} 90% 60%)`);
     x.strokeStyle=grad;x.lineWidth=Math.max(2*dpr,wh/70);x.lineJoin='round';x.beginPath();
     for(let k=0;k<n;k++){const y=wh/2-Math.max(-1,Math.min(1,fsTd[st+k]*fsGain))*wh*.48;k?x.lineTo(k*ww/(n-1),y):x.moveTo(0,y)}
     x.stroke();
