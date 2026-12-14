@@ -464,25 +464,27 @@ const FS_DRAW={
 //   "orb":[0.34,0.32,0.09]}]     // optional: a spot in the picture (x, y, radius; fractions of its width/height)
 //                                   that glows and throws rays with the music
 const hexRgb=h=>{const n=parseInt(h.slice(1),16);return [n>>16&255,n>>8&255,n&255].join(',')};
-// The still part of the backdrop, rebuilt only when the screen size changes. Wide screens: the picture
-// covers everything. Tall ones (phones): the whole picture across the width, over a blurred copy of itself.
-function themeFrame(th,W,H){
-  const im=th.im, ar=im.naturalWidth/im.naturalHeight;
-  if(th.frame&&th.frame.width===W&&th.frame.height===H)return th.layout;
-  const c=th.frame=document.createElement('canvas');c.width=W;c.height=H;const f=c.getContext('2d');
-  const cover=()=>{const sc=Math.max(W/im.naturalWidth,H/im.naturalHeight), iw=im.naturalWidth*sc, ih=im.naturalHeight*sc, [px,py]=th.pos||[.5,.5];
-    return {dx:(W-iw)*px,dy:(H-ih)*py,iw,ih}};
-  let L=cover();
-  if(W/H<ar*.7){
-    f.filter='blur(28px) brightness(.6)';f.drawImage(im,L.dx-40,L.dy-40,L.iw+80,L.ih+80);f.filter='none';
-    const iw=W*1.15, ih=iw/ar;L={dx:(W-iw)*((th.pos||[.5])[0]),dy:H*.4-ih/2,iw,ih};
-    const t=document.createElement('canvas');t.width=W;t.height=Math.ceil(ih);const tg=t.getContext('2d');
-    tg.drawImage(im,L.dx,0,iw,ih);
-    const fade=tg.createLinearGradient(0,0,0,ih);            // feather the top and bottom edges into the blur
-    fade.addColorStop(0,'rgba(0,0,0,0)');fade.addColorStop(.18,'#000');fade.addColorStop(.82,'#000');fade.addColorStop(1,'rgba(0,0,0,0)');
-    tg.globalCompositeOperation='destination-in';tg.fillStyle=fade;tg.fillRect(0,0,W,ih);
-    f.drawImage(t,0,L.dy);
-  }else f.drawImage(im,L.dx,L.dy,L.iw,L.ih);
+// The still part of the backdrop, rebuilt only when the layout changes. The whole picture is shown, as big as
+// fits between the header and the waveform, over a blurred copy of itself; its edges are feathered into the
+// blur. Phones (tall screens) get it a bit wider than the screen, so it isn't tiny.
+function themeFrame(th,W,H,dpr){
+  const im=th.im, ar=im.naturalWidth/im.naturalHeight, body=E.fs.querySelector('.fsbody').getBoundingClientRect(), fr=E.fs.getBoundingClientRect();
+  const top=Math.round((body.top-fr.top)*dpr), rh=Math.round(body.height*dpr), key=[W,H,top,rh].join();
+  if(th.frame&&th.frameKey===key)return th.layout;
+  const c=th.frame=document.createElement('canvas');c.width=W;c.height=H;th.frameKey=key;const f=c.getContext('2d');
+  const sc=Math.max(W/im.naturalWidth,H/im.naturalHeight), cw=im.naturalWidth*sc, ch=im.naturalHeight*sc, [px,py]=th.pos||[.5,.5];
+  f.filter='blur(28px) brightness(.6)';f.drawImage(im,(W-cw)*px-40,(H-ch)*py-40,cw+80,ch+80);f.filter='none';
+  let L;
+  if(W/H<ar*.7){const iw=W*1.15, ih=iw/ar;L={dx:(W-iw)*px,dy:H*.4-ih/2,iw,ih}}
+  else{const s2=Math.min(W/im.naturalWidth,rh/im.naturalHeight), iw=im.naturalWidth*s2, ih=im.naturalHeight*s2;L={dx:(W-iw)/2,dy:top+(rh-ih)/2,iw,ih}}
+  const t=document.createElement('canvas');t.width=Math.ceil(L.iw);t.height=Math.ceil(L.ih);const tg=t.getContext('2d');
+  tg.drawImage(im,0,0,L.iw,L.ih);tg.globalCompositeOperation='destination-in';
+  const feather=(x1,y1,len)=>{const gr=tg.createLinearGradient(0,0,x1,y1),e=Math.min(.18,40*dpr/len);
+    gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(e,'#000');gr.addColorStop(1-e,'#000');gr.addColorStop(1,'rgba(0,0,0,0)');
+    tg.fillStyle=gr;tg.fillRect(0,0,t.width,t.height)};
+  if(L.iw<W*.99)feather(L.iw,0,L.iw);                     // only the edges that don't reach the screen's edge
+  if(L.ih<H*.99)feather(0,L.ih,L.ih);
+  f.drawImage(t,L.dx,L.dy);
   return th.layout=L;
 }
 function drawTheme(th,{g,w,h,dpr,now,bass,m}){
@@ -490,7 +492,7 @@ function drawTheme(th,{g,w,h,dpr,now,bass,m}){
   const [W,H]=fitCanvas(E.fsbg,dpr), b=E.fsbg.getContext('2d'), im=th.im, rgb=th.rgb;
   b.clearRect(0,0,W,H);
   if(im.naturalWidth){
-    const L=themeFrame(th,W,H), z=1.01+bass*.04, zx=x=>W/2+(x-W/2)*z, zy=y=>H/2+(y-H/2)*z;
+    const L=themeFrame(th,W,H,dpr), z=1.01+bass*.04, zx=x=>W/2+(x-W/2)*z, zy=y=>H/2+(y-H/2)*z;
     b.drawImage(th.frame,zx(0),zy(0),W*z,H*z);
     if(th.orb){
       const [ox,oy,orr]=th.orb, x=zx(L.dx+ox*L.iw), y=zy(L.dy+oy*L.ih), r=orr*L.iw*z;
@@ -516,7 +518,7 @@ function drawTheme(th,{g,w,h,dpr,now,bass,m}){
   const n=FS_BANDS/2, bw=w/(2*n), base=h;
   g.globalCompositeOperation='lighter';
   for(let i=0;i<n;i++){
-    const v=Math.max(fsLev[2*i],fsLev[2*i+1]), bh=v*v*h*.4;if(bh<dpr)continue;
+    const v=Math.max(fsLev[2*i],fsLev[2*i+1]), bh=v*v*h*.3;if(bh<dpr)continue;
     g.fillStyle=`rgba(${rgb},${.25+v*.6})`;
     for(const x of [w/2+i*bw,w/2-(i+1)*bw])g.fillRect(x+bw*.18,base-bh,bw*.64,bh);
   }
