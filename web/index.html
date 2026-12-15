@@ -358,8 +358,8 @@ function drawArt(g,x,y,size,round,rot){
 }
 const FS_DRAW={
   // Album art in a circle with the spectrum radiating around it, mirrored, bass at the top.
-  ring({g,dpr,bass,cx,cy,m}){
-    const r0=m*.25, L=m*.23;
+  ring({g,dpr,bass,cx,cy,m,k}){
+    const r0=m*.25*k, L=m*(.48-.25*k);
     g.lineWidth=Math.max(2*dpr,Math.PI*r0/FS_BANDS*.55);
     for(let i=0;i<FS_BANDS;i++){
       const v=Math.pow(fsLev[i],1.4), len=3*dpr+v*L, r1=r0+8*dpr;
@@ -375,8 +375,8 @@ const FS_DRAW={
   },
   // A picture-disc record spinning at 33⅓ rpm, the art printed across it; grooves light up with the music,
   // and the tonearm lifts off when paused.
-  vinyl({g,dpr,dt,bass,cx,cy,m}){
-    const R=m*.42, playing=streaming()&&latest&&latest.status==='Playing';
+  vinyl({g,dpr,dt,bass,cx,cy,m,k}){
+    const R=Math.min(m*.42*k,m*.47), playing=streaming()&&latest&&latest.status==='Playing';
     fsSpin+=((playing?2*Math.PI*33.333/60:0)-fsSpin)*Math.min(1,dt*2);fsAng+=fsSpin*dt;
     fsArm+=((playing?.36:-.2)-fsArm)*Math.min(1,dt*3);
     const halo=g.createRadialGradient(cx,cy,R*.9,cx,cy,R*1.18);
@@ -413,8 +413,8 @@ const FS_DRAW={
     g.fillStyle='#555';g.beginPath();g.arc(px,py,4*dpr,0,2*Math.PI);g.fill();
   },
   // Square cover with a glow that pulses in colour, over a mirrored equalizer.
-  cover({g,w,h,dpr,bass,cx}){
-    const s=Math.min(w*.78,h*.6), ay=h*.06+s/2, sz=s*(1+bass*.03);
+  cover({g,w,h,dpr,bass,cx,k}){
+    const s=Math.min(w*.78,h*.6*k), ay=h*.06+s/2, sz=s*(1+bass*.03);
     if(artReady()){g.save();g.shadowColor=fsCol(0,55);g.shadowBlur=(15+bass*60)*dpr;g.fillStyle='#000';
     g.beginPath();g.roundRect(cx-sz/2,ay-sz/2,sz,sz,10*dpr);g.fill();g.restore()}
     drawArt(g,cx,ay,sz,10*dpr);
@@ -427,7 +427,7 @@ const FS_DRAW={
     }
   },
   // Blurred art fills the screen; layered colour waves flow through the middle around a small cover.
-  waves({g,w,h,dpr,now,bass,cx,cy,m}){
+  waves({g,w,h,dpr,now,bass,cx,cy,m,k}){
     const N=32, t=now/1000;g.globalCompositeOperation='lighter';
     for(let L=0;L<3;L++){
       const amp=Math.min(h*.42,m*.6)*(1-L*.22), pts=[];
@@ -449,15 +449,15 @@ const FS_DRAW={
       g.fill();
     }
     g.globalCompositeOperation='source-over';
-    const s=m*.36*(1+bass*.05);
+    const s=m*.36*k*(1+bass*.05);
     if(artReady()){g.save();g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=30*dpr;g.fillStyle='#000';
     g.beginPath();g.roundRect(cx-s/2,cy-s/2,s,s,8*dpr);g.fill();g.restore()}
     drawArt(g,cx,cy,s,8*dpr);
   },
   // Circular art that throws out coloured ripples on each beat, ringed by dancing dots.
-  pulse({g,dpr,dt,now,bass,cx,cy,m}){
+  pulse({g,dpr,dt,now,bass,cx,cy,m,k}){
     fsBassAvg+=(bass-fsBassAvg)*.05;
-    const r0=m*.22*(1+bass*.12);
+    const r0=m*.22*k*(1+bass*.12);
     if(bass>.3&&bass>fsBassAvg*1.2&&now-fsBeat>220){fsBeat=now;fsRipples.push({r:r0,a:.9,t:Math.random()})}
     g.lineWidth=3*dpr;
     fsRipples=fsRipples.filter(p=>(p.r+=dt*m*.4,p.a-=dt*.8)>0);
@@ -578,7 +578,7 @@ function fsLoop(){
   const [w,h]=fitCanvas(E.fsspec,dpr), g=E.fsspec.getContext('2d'), dt=Math.min(.1,fsLast?(now-fsLast)/1000:0);
   fsLast=now;fsHue=(fsHue+.25)%360;palStep(dt);
   g.clearRect(0,0,w,h);g.lineCap='round';
-  if(w&&h)FS_DRAW[fsStyle]({g,w,h,dpr,dt,now,bass,cx:w/2,cy:h/2,m:Math.min(w,h)});
+  if(w&&h)FS_DRAW[fsStyle]({g,w,h,dpr,dt,now,bass,cx:w/2,cy:h/2,m:Math.min(w,h),k:w>h*1.3?1.2:1});   // k: art 20% bigger on wide (desktop) screens
 
   // oscilloscope + levels
   const [ww,wh]=fitCanvas(E.fswave,dpr), x=E.fswave.getContext('2d');
