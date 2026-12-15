@@ -295,7 +295,7 @@ function fsFill(){
   if(shown.art&&E.fsart.getAttribute('src')!==shown.art)E.fsart.src=shown.art;
   E.fsart.hidden=!shown.art;
 }
-const FS_STYLES=['ring','vinyl','cover','waves','pulse'];
+const FS_STYLES=['ring','vinyl','cover','stage','waves','pulse'];
 const THEMES={};   // extra styles from themes/themes.json (your own pictures; not part of the repo)
 const wantStyle=store.get('fsStyle');   // may name a theme, which only exists once themes.json loads
 let fsStyle=FS_STYLES.includes(wantStyle)?wantStyle:'ring';
@@ -425,6 +425,20 @@ const FS_DRAW={
       g.fillStyle=bandCol(i*FS_BANDS/N,50+v*20);
       g.beginPath();g.roundRect(cx-s/2+i*(bw+gap),mid-bh/2,bw,bh,bw/2);g.fill();
     }
+  },
+  // The cover in the middle over a mirrored equalizer that fills the whole screen behind it; bass in the
+  // middle, treble out at the edges.
+  stage({g,w,h,dpr,bass,cx,cy,k}){
+    const N=Math.max(24,Math.min(96,Math.round(w/(22*dpr)))), gap=Math.max(2*dpr,w/N*.22), bw=(w-gap*(N-1))/N;
+    for(let i=0;i<N;i++){
+      const d=Math.abs(i-(N-1)/2)/((N-1)/2), b=Math.min(FS_BANDS-1,Math.floor(d*FS_BANDS*.85)), v=Math.pow(fsLev[b],1.3), bh=Math.max(2*dpr,v*h*.92);
+      g.fillStyle=bandCol(b,50+v*20,.3+v*.5);
+      g.beginPath();g.roundRect(i*(bw+gap),cy-bh/2,bw,bh,Math.min(bw/2,6*dpr));g.fill();
+    }
+    const s=Math.min(w*.72,h*.6*k)*(1+bass*.03);
+    if(artReady()){g.save();g.shadowColor=fsCol(0,55);g.shadowBlur=(20+bass*60)*dpr;g.fillStyle='#000';
+    g.beginPath();g.roundRect(cx-s/2,cy-s/2,s,s,10*dpr);g.fill();g.restore()}
+    drawArt(g,cx,cy,s,10*dpr);
   },
   // Blurred art fills the screen; layered colour waves flow through the middle around a small cover.
   waves({g,w,h,dpr,now,bass,cx,cy,m,k}){
